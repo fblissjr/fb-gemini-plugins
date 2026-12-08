@@ -4,6 +4,22 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.38.0] - 2026-12-08
+
+### Added
+
+- **`heylook-provider` (`v0.25.4` $\rightarrow$ `v0.26.0`, verified against `heylookitsanllm 2.0.339`)**:
+  - Added [`references/audio.md`](skills/heylook-provider/skills/heylook-provider/references/audio.md) covering isolated, non-evicting native audio endpoints: `POST /v1/audio/transcriptions` (MLX `parakeet`, `nemotron_asr`, `cohere_asr`/`cohere_asr_v2` plus Apple Neural Engine `coreai-ane` `.aimodel`/`.mlmodelc` speech bundles via `heylook-coreai-worker`), streaming containerless PCM16 and WAV `POST /v1/audio/speech` (`extra="forbid"`, inline base64/URL `ref_audio` only, capability-gated `instruct`, bounded sampling knobs), and `POST /v1/audio/voices` / `DELETE /v1/audio/voices/{model}/{name}` named voice registry with live worker cache invalidation.
+  - Added native STT/TTS discovery and client recipes in [`references/client_recipes.md`](skills/heylook-provider/skills/heylook-provider/references/client_recipes.md) with automated tests in [`tests/test_recipes.py`](skills/heylook-provider/tests/test_recipes.py) and `coreai-ane` / `stt` / `tts` probe coverage in [`tests/test_probe.py`](skills/heylook-provider/tests/test_probe.py).
+
+### Changed
+
+- **`heylook-provider` (`v0.25.4` $\rightarrow$ `v0.26.0`, verified against `heylookitsanllm 2.0.339`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`wire_reference.md`](skills/heylook-provider/skills/heylook-provider/references/wire_reference.md), [`routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), [`older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md), and [`skills/heylook-provider/README.md`](skills/heylook-provider/README.md) for `heylookitsanllm` `2.0.283`–`2.0.339`:
+    - **Engine-neutral Anthropic `tools` / `tool_choice` (`2.0.283+`)**: replaced the retired "No tools (`422`)" guidance with accurate MLX + GGUF function-calling coverage (`tool_use`, `tool_result`, SSE `input_json_delta`, `stop_reason: "tool_use"`, `"tools"` capability gating).
+    - **SQLite (WAL) conversation store (`2.0.283+`)**: replaced stale DuckDB references in `SKILL.md` and `routes.md`.
+    - **Wire & security updates (`2.0.316`–`2.0.338`)**: documented `loop_contrast` / `layer_contrast`, `off_rejects_depth` pre-stream `400`, `warm_vision=true` and isolated audio `/load`, `POST /login` `429` rate limiting + safe `?next=`, `X-Content-Type-Options: nosniff` / `Referrer-Policy: same-origin` / `X-Accel-Buffering: no`, remote image SSRF / 25 MiB caps, direct macOS `mlx-audio` packaging (`2.0.336`), and all `2.0.283`–`2.0.338` version boundaries in `older_servers.md`.
+
 ## [0.37.4] - 2026-11-23
 
 ### Changed

@@ -12,9 +12,8 @@ copying it (`uv run pytest skills/heylook-provider/tests/`):
 and EXIF orientation, and `test_recipes.py` runs `apply_preset_to_request`,
 `thinking_options`, `plan_embedding_batches`, and URL-encoding assertions.
 The live-HTTP Python blocks and the TypeScript streaming client match the wire
-contract at the version in SKILL.md's frontmatter (last executed end-to-end
-against a live server at `2.0.242`; schema-checked against `2.0.264`
-`/openapi.json`). The `sharp` recipe was not executed; its settings are
+contract at the version in SKILL.md's frontmatter (schema-checked against
+`2.0.339`). The `sharp` recipe was not executed; its settings are
 transcribed from heylook's own frontend.
 
 That test extraction split is not bookkeeping. The Pillow recipe once shipped
@@ -845,3 +844,97 @@ def embed_items(
 For long videos on MLX (`engine.embedding.video_windows` non-null), attach
 `"windows": {}` (defaults to `"fps"` sampling) on a standalone video item, or
 pass `"windows": {"sampling": "content"}` when brief sub-second moments matter.
+
+## Python: native audio (STT + streaming PCM16 TTS)
+
+Audio models live in isolated, non-evicting child workers (`mlx-audio` for MLX
+STT/TTS; `coreai-ane` with `engine.audio.compute == "ane"` for Apple Neural
+Engine speech bundles). Prefer an ANE STT row when available to keep speech
+transcription off the Metal GPU during concurrent LLM streaming:
+
+```python
+import os
+import uuid
+from typing import Iterator
+
+import httpx
+
+
+def pick_stt_model(rows: list[dict]) -> dict | None:
+    """Pick the best STT row from /v1/models, preferring Apple Neural Engine (compute='ane')."""
+    stt = [r for r in rows if "stt" in (r.get("capabilities") or [])]
+    if not stt:
+        return None
+
+    def _rank(row: dict) -> tuple[int, int, str]:
+        audio = (row.get("engine") or {}).get("audio") or {}
+        is_ane = audio.get("compute") == "ane"
+        arch = str(audio.get("architecture") or "").lower()
+        is_cohere = "cohere" in arch
+        return (0 if is_ane else 1, 0 if is_cohere else 1, row["id"])
+
+    return min(stt, key=_rank)
+
+
+def transcribe_wav(
+    base: str,
+    model_id: str,
+    wav_bytes: bytes,
+    *,
+    language: str | None = None,
+    api_key: str | None = None,
+) -> dict:
+    """POST /v1/audio/transcriptions with a valid RIFF/WAVE payload."""
+    key = (api_key or os.environ.get("HEYLOOK_API_KEY") or "").strip()
+    headers = {"X-Request-ID": str(uuid.uuid4())}
+    if key:
+        headers["x-api-key"] = key
+    data = {"model": model_id}
+    if language:
+        data["language"] = language
+    r = httpx.post(
+        f"{base}/v1/audio/transcriptions",
+        data=data,
+        files={"file": ("clip.wav", wav_bytes, "audio/wav")},
+        headers=headers,
+        timeout=60.0,
+    )
+    r.raise_for_status()
+    return r.json()
+
+
+def stream_tts_pcm(
+    base: str,
+    model_id: str,
+    text: str,
+    *,
+    voice: str = "default",
+    instruct: str | None = None,
+    api_key: str | None = None,
+) -> Iterator[bytes]:
+    """Stream containerless 24 kHz mono int16le PCM from POST /v1/audio/speech.
+
+    Body is strict (extra='forbid'); omit instruct unless the row advertises
+    `tts_instruct`. Cancel mid-stream by closing the generator or calling
+    DELETE /v1/requests/{request_id}.
+    """
+    key = (api_key or os.environ.get("HEYLOOK_API_KEY") or "").strip()
+    headers = {"X-Request-ID": str(uuid.uuid4())}
+    if key:
+        headers["x-api-key"] = key
+    body: dict = {
+        "model": model_id,
+        "input": text,
+        "voice": voice,
+        "response_format": "pcm",
+        "stream": True,
+    }
+    if instruct:
+        body["instruct"] = instruct
+    with httpx.Client(timeout=httpx.Timeout(None, connect=10.0)) as client:
+        with client.stream("POST", f"{base}/v1/audio/speech", json=body, headers=headers) as r:
+            r.raise_for_status()
+            for chunk in r.iter_bytes():
+                if chunk:
+                    yield chunk
+```

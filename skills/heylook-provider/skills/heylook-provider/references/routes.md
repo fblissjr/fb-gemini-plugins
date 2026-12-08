@@ -24,7 +24,7 @@ tables below cover every operation it lists.
 | **System prompt** | Top-level `system` string (`system_prompt` -> 422) | Preset `system_prompt` copied into `system` (empty/`null` leaves existing prompt alone) | `system_prompt` column on the conversation |
 | **Thinking keys** | `thinking` (bool or `{type, budget_tokens}`), `reasoning_effort` | Stored as `enable_thinking` + `thinking_budget_tokens`; client renames to `thinking` | Store keys: `enable_thinking`, `thinking_budget_tokens`, `reasoning_effort` |
 | **Unknown / bad keys** | Refused list -> 422; other unknown keys silently ignored | Stored `params` 422-validated on write; client filters depth before `/v1/messages` | Stored `params` 422-validated on write; one-shot `overrides` silently drops unknown/unsupported keys |
-| **History & media** | Client owns history; base64 or http(s) `url` | Client owns history | Server DuckDB store; nested `source` only; media relocated to `/media/{media_id}` |
+| **History & media** | Client owns history; base64 or http(s) `url` | Client owns history | Server SQLite (WAL) store; nested `source` only; media relocated to `/media/{media_id}` |
 | **Cancel / End thinking** | `DELETE /v1/requests/{id}`, `POST /v1/requests/{id}/reasoning-end`; disconnect stops SSE | Same as `/v1/messages` | `DELETE /v1/conversations/{id}/generate`, `POST .../generate/reasoning-end`; run **outlives** disconnect |
 
 ## Inference
@@ -34,16 +34,19 @@ tables below cover every operation it lists.
 | `POST /v1/messages` | The inference wire (`wire_reference.md`) |
 | `GET /v1/models` | Served models, capabilities, the `engine` object |
 | `GET /v1/capabilities` | Server version, optimizations, Metal info |
-| `POST /v1/models/{id}/load[?warm=true]` | Pay a model load up front |
+| `POST /v1/models/{id}/load[?warm=true&warm_vision=true]` | Pay a model load up front (chat, embedding, and isolated audio models) |
 | `POST /v1/models/{id}/image-plan` | Tokens and resize target per image size; resident models only (409 otherwise) |
-| `DELETE /v1/requests/{request_id}` | Cancel by `X-Request-ID` |
+| `DELETE /v1/requests/{request_id}` | Cancel by `X-Request-ID` across `/v1/messages`, `/v1/embeddings`, and `/v1/audio/*` |
 | `POST /v1/requests/{request_id}/reasoning-end` | Close the open thinking block early, by `X-Request-ID` (`wire_reference.md`) |
 | `POST /v1/embeddings` | One vector per input item, embedding models only (`embeddings.md`) |
+| `POST /v1/audio/transcriptions` | Multipart WAV STT on an isolated MLX or CoreAI/CoreML ANE worker (`audio.md`) |
+| `POST /v1/audio/speech` | Streaming containerless PCM16 or WAV TTS on an isolated MLX worker (`audio.md`) |
+| `POST /v1/audio/voices`, `DELETE /v1/audio/voices/{model}/{name}` | Register or delete a server-side named TTS voice with live worker cache invalidation (`audio.md`) |
 
 ## Conversation store
 
 A server-side alternative to keeping history in the client: the server stores
-messages and media (DuckDB) and builds each request from them. heylook's own
+messages and media (SQLite WAL) and builds each request from them. heylook's own
 chat page uses it.
 
 | Route | Purpose |
@@ -183,7 +186,7 @@ field (`server_binary`, `extra_args`, `chat_template_path`, `rpc`,
 | Route | Purpose |
 |---|---|
 | `GET/HEAD /health` | Unauthenticated liveness check returning only `{"status": "ok"}` (exempt from the access gate; reveals no version, hardware, or models) |
-| `GET/HEAD/POST /login`, `POST /logout` | Browser session sign-in (`heylook_session` cookie) and server-side session revocation (`include_in_schema=False`; API clients send `x-api-key` or `Authorization: Bearer` directly instead) |
+| `GET/HEAD/POST /login`, `POST /logout` | Browser session sign-in (`heylook_session` cookie; per-peer 10/60s `429` rate limit + safe same-origin `?next=`) and server-side session revocation (`include_in_schema=False`; API clients send `x-api-key` or `Authorization: Bearer` directly instead) |
 | `POST /v1/cache/clear` (admin) | Clear prompt and vision caches for one model or all |
 | `POST /v1/data/clear` (admin) | Delete every conversation, message and notebook. Presets survive |
 | `GET /v1/system/metrics` | RAM, loaded models, per-model memory; unknown readings are null |

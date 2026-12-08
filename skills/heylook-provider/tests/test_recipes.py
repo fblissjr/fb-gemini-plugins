@@ -60,6 +60,13 @@ def _streaming_ns() -> dict:
     return ns
 
 
+@lru_cache(maxsize=1)
+def _audio_ns() -> dict:
+    ns: dict = {}
+    exec(compile(_block_with("def pick_stt_model"), "client_recipes.md:audio", "exec"), ns)
+    return ns
+
+
 class TestPresetExpansion:
     def test_override_box_leaves_existing_system_prompt_when_preset_prompt_empty(self):
         apply_preset = _preset_ns()["apply_preset_to_request"]
@@ -266,3 +273,30 @@ class TestStreamingAuthAndErrorHandling:
         err_misconf = http_error(misconf_res)
         assert not isinstance(err_misconf, overloaded_cls)
         assert "0644" in str(err_misconf)
+
+
+class TestAudioRecipes:
+    def test_pick_stt_model_prefers_ane_cohere_then_ane_then_mlx(self):
+        pick = _audio_ns()["pick_stt_model"]
+        rows = [
+            {"id": "chat-only", "capabilities": ["chat"], "engine": {"audio": None}},
+            {
+                "id": "parakeet-mlx",
+                "capabilities": ["stt"],
+                "engine": {"audio": {"kind": "stt", "architecture": "parakeet"}},
+            },
+            {
+                "id": "parakeet-ane",
+                "capabilities": ["stt"],
+                "engine": {"audio": {"kind": "stt", "architecture": "coreai_parakeet", "compute": "ane"}},
+            },
+            {
+                "id": "cohere-nano-ane",
+                "capabilities": ["stt"],
+                "engine": {"audio": {"kind": "stt", "architecture": "coreai_cohere_asr_v2", "compute": "ane"}},
+            },
+        ]
+        assert pick(rows)["id"] == "cohere-nano-ane"
+        assert pick(rows[:-1])["id"] == "parakeet-ane"
+        assert pick(rows[:2])["id"] == "parakeet-mlx"
+        assert pick(rows[:1]) is None

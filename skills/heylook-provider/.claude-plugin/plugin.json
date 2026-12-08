@@ -1,7 +1,7 @@
 {
   "name": "heylook-provider",
-  "version": "0.25.4",
-  "description": "Wire an application to heylook (heylookitsanllm) as a local inference provider: /v1/messages wire, runtime capability discovery, opt-in x-api-key/Bearer access gate & always-on Origin/Sec-Fetch-Site guards, system prompts vs presets vs cascade, multi-turn prompt caching, /v1/embeddings, and deliberate differences from Anthropic's spec",
+  "version": "0.26.0",
+  "description": "Wire an application to heylook (heylookitsanllm) as a local inference and audio provider: /v1/messages (incl. Anthropic tools/tool_choice), /v1/embeddings, native /v1/audio/{transcriptions,speech,voices} (MLX + CoreAI/CoreML ANE), runtime capability discovery, opt-in x-api-key/Bearer access gate & always-on browser guards, system prompts vs presets vs cascade, multi-turn prompt caching, and deliberate differences from Anthropic's spec",
   "author": {
     "name": "fblissjr"
   },

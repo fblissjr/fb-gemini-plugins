@@ -650,3 +650,63 @@ class TestEngineColumns:
             json_out = json.loads(capsys.readouterr().out)
         assert json_out["server_version"] == "2.0.264"
         assert json_out["matched"] == ["embeddinggemma-2-MLX-BF16"]
+
+    def test_v2_0_339_audio_ane_and_tts_rows(self, capsys):
+        ane_stt_row = {
+            "id": "cohere-transcribe-2.0-nano_q8_ane",
+            "provider": "mlx",
+            "capabilities": ["stt"],
+            "engine": {
+                "runtime": fact("coreai-ane"),
+                "context": None,
+                "thinking": None,
+                "decoding": None,
+                "speculative": None,
+                "audio": {
+                    "kind": "stt",
+                    "architecture": "coreai_cohere_asr_v2",
+                    "compute": "ane",
+                    "sample_rate": 16000,
+                    "channels": 1,
+                    "supported_formats": ["wav"],
+                },
+            },
+        }
+        tts_row = {
+            "id": "Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16",
+            "provider": "mlx",
+            "capabilities": ["tts", "tts_streaming", "tts_instruct"],
+            "engine": {
+                "runtime": fact("mlx-audio"),
+                "context": None,
+                "thinking": None,
+                "decoding": None,
+                "speculative": None,
+                "audio": {
+                    "kind": "tts",
+                    "architecture": "qwen3_tts",
+                    "tts_model_type": "custom_voice",
+                    "sample_rate": 24000,
+                    "channels": 1,
+                    "supported_formats": ["pcm", "wav"],
+                    "supports_streaming_pcm": True,
+                    "supports_instruct": True,
+                    "voices": ["ryan", "serena"],
+                },
+            },
+        }
+        caps = {
+            "server_version": "2.0.339",
+            "endpoints": {
+                "audio_transcriptions": {"endpoint": "/v1/audio/transcriptions"},
+                "audio_speech": {"endpoint": "/v1/audio/speech", "supports_streaming_pcm": True},
+            },
+        }
+        with serving(json_routes([VISION_ROW, ane_stt_row, tts_row], caps=caps)) as base:
+            assert run(base, "--need", "stt", "--json") == 0
+            stt_json = json.loads(capsys.readouterr().out)
+            assert stt_json["matched"] == ["cohere-transcribe-2.0-nano_q8_ane"]
+
+            assert run(base, "--need", "tts_instruct", "--json") == 0
+            tts_json = json.loads(capsys.readouterr().out)
+            assert tts_json["matched"] == ["Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16"]

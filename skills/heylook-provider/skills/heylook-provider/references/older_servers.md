@@ -75,7 +75,12 @@ the range spans.
   default model. It is now a 400 listing the ids.
 - **Before 2.0.151** `stop_sequences` was ignored with no error, so generation
   ran past it and `stop_reason: "stop_sequence"` could not occur. `tools` and
-  `tool_choice` were dropped silently rather than refused.
+  `tool_choice` were dropped silently before `2.0.151`, refused with `422` on
+  `2.0.151` through `2.0.282`, and supported engine-neutrally (MLX + GGUF,
+  gated on the `"tools"` capability) from **2.0.283**.
+- **Before 2.0.316** combining `thinking: false` with a non-off
+  `reasoning_effort` on strict templates (e.g. Qwen4) returned `200` and failed
+  mid-stream with a Jinja `TemplateError` instead of answering `400` pre-stream.
 - **Before 2.0.155** there was no `response_format`: prompt for the shape and
   parse defensively. **Before 2.0.181** gguf passed the schema to
   llama-server as its top-level `json_schema`, which clashed with some
@@ -283,3 +288,30 @@ the range spans.
   before commit, persist drafter KV, and add Gemma 4 maskless SWA drafting
   (followed by heylook's owned Qwen 3.5 / 3.8 runtime and warm text-only suffix
   embeddings in **2.0.271**).
+- **Before 2.0.283** the server-side conversation/preset/notebook store was
+  backed by DuckDB rather than SQLite (WAL).
+- **Before 2.0.286** HuggingFace training-only `{%- generation %}` /
+  `{%- endgeneration %}` Jinja tags caused template detection to return
+  `engine.thinking: null` until stripped in `chat_template.heylook.jinja`.
+- **Before 2.0.312** there were no native `/v1/audio/transcriptions` or
+  `/v1/audio/speech` routes (`endpoints.audio_*` absent from `/v1/capabilities`).
+- **Before 2.0.317** `/v1/audio/speech` did not support `instruct` or the
+  `tts_instruct` capability.
+- **Before 2.0.318** there was no `/v1/audio/voices` named voice registry, no
+  bounded TTS sampling knobs (`language`, `temperature`, `top_p`,
+  `repetition_penalty`, `streaming_interval`), and no `warm_vision=true` query
+  parameter on `POST /v1/models/{id}/load`.
+- **Before 2.0.319** remote `http(s)` image URLs on `/v1/messages` had no SSRF
+  private-IP / 25 MiB cap, `POST /login` had no per-peer `429` rate limit, and
+  responses did not include `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: same-origin`, or `X-Accel-Buffering: no`. Safe `?next=`
+  login redirect preservation arrived in **2.0.333**.
+- **Before 2.0.321** `nemotron_asr` STT checkpoints were not recognized.
+- **Before 2.0.322** (`2.0.324` for in-flight cancel and eager `warm=false`
+  preload) there was no `coreai-ane` (`heylook-coreai-worker`) Apple Neural
+  Engine STT backend.
+- **Before 2.0.336** `mlx-audio` required the optional `[audio]` extra
+  (`uv sync --extra audio`); from **2.0.336** it is a direct macOS dependency.
+- **Before 2.0.337** MLX `cohere_asr` / `cohere_asr_v2` STT checkpoints were
+  not recognized; **2.0.338** added `.mlmodelc` CoreML ANE speech bundle
+  recognition (`coreai_cohere_asr_v2`).

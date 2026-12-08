@@ -1,6 +1,6 @@
 # heylook-provider
 
-*Last updated: 2026-11-23*
+*Last updated: 2026-12-08*
 
 Integration knowledge and runtime capability discovery for [heylook](https://github.com/fblissjr/heylookitsanllm) (`heylookitsanllm`), a local multimodal LLM server on Apple Silicon serving MLX and gguf models. Built for **Google Antigravity** (`agy` CLI v1.4.0+ and Antigravity App v2.24.0+), **Gemini CLI**, **Gemini Spark** (`Customize > Skills`), and **Claude Code** when applications add `heylook` as an inference provider — not for working inside the server codebase.
 
@@ -55,7 +55,7 @@ gemini skills install https://github.com/fblissjr/fb-gemini-plugins.git --path s
 
 | Skill | Trigger | Description |
 |-------|---------|-------------|
-| `heylook-provider` | "add heylook as a provider", "heylook API", a 400/401/403/404/409/422/503 from a heylook request, configuring `x-api-key` or Bearer auth, parsing its SSE stream, cancelling an in-flight request or ending thinking early, computing embeddings, sending images or audio to a local model, using its conversation store or presets | Runtime model discovery against install-local ids, capability gating, auth & browser-origin guards, client-side image resize, and the deliberate differences from Anthropic's spec |
+| `heylook-provider` | "add heylook as a provider", "heylook API", a 400/401/403/404/409/422/429/503 from a heylook request, configuring `x-api-key` or Bearer auth, wiring `tools`/`tool_choice`, parsing its SSE stream, cancelling an in-flight request or ending thinking early, computing embeddings, wiring native STT (MLX or ANE) or streaming PCM16 TTS/voices, sending images or audio to a local model, using its conversation store or presets | Runtime model discovery against install-local ids, capability gating, auth & browser-origin guards, client-side image resize, native audio workers, and the deliberate differences from Anthropic's spec |
 
 ## Invocation
 
@@ -135,19 +135,22 @@ everything following from the server being **local and single-user**:
   it).
 
 Plus the deliberate spec differences (`thinking` also takes a bool, depth is
-each model's own `reasoning_effort` vocabulary, tools are a 422,
-`response_format` is OpenAI's shape, removed and misspelt fields are refused
-while other unknown fields are ignored, and heylook's stream extensions). That
-list is hand-maintained and has shipped incomplete, so the skill defers to the
-server's `/openapi.json`.
+each model's own `reasoning_effort` vocabulary, engine-neutral `tools` /
+`tool_choice` gated on `"tools"`, `response_format` is OpenAI's shape, removed
+and misspelt fields are refused while other unknown fields are ignored, and
+heylook's stream extensions), alongside isolated non-evicting audio workers for
+native STT (`/v1/audio/transcriptions` across MLX and Apple Neural Engine
+`coreai-ane`), streaming containerless PCM16 TTS (`/v1/audio/speech`), and
+server-side named voices (`/v1/audio/voices`). That list is hand-maintained and
+has shipped incomplete, so the skill defers to the server's `/openapi.json`.
 
 Beyond the skill body: reference files (full wire reference, every heylook
-route grouped by who calls it, with the conversation store's differences from
-`/v1/messages`, every version
-boundary for servers older than the verified one, porting off the removed
-OpenAI route, Gemini migration, and client code run against a live server:
-streaming, a cancellable non-streaming call, the conversation store, preset
-expansion, thinking controls; and the `POST /v1/embeddings` operation)
+route grouped by who calls it, with the SQLite-backed conversation store's
+differences from `/v1/messages`, native audio STT/TTS/voices reference, every
+version boundary for servers older than the verified one, porting off the
+removed OpenAI route, Gemini migration, and client code run against a live
+server: streaming, a cancellable non-streaming call, the conversation store,
+preset expansion, thinking controls, native audio, and `POST /v1/embeddings`)
 and a stdlib `probe.py` that prints a capability matrix from a live server,
 with each model's context length and thinking-depth vocabulary.
 The body states current behaviour only, so it stays under the size at which

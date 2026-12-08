@@ -28,6 +28,8 @@ schema to confirm a bound.
   "repetition_penalty":      1.05,  // 0.1 .. 2.0
   "repetition_context_size": 64,    // >= 1
   "presence_penalty":        0.0,   // 0.0 .. 2.0
+  "loop_contrast":           0.0,   // 0.0 .. 2.0 (looped-transformer MLX models with loop_contrast)
+  "layer_contrast":          0.0,   // 0.0 .. 2.0 (non-looped MLX models with layer_contrast / DoLa)
   "seed":                    12345,
 
   // ending
@@ -39,6 +41,10 @@ schema to confirm a bound.
 
   // structured output (OpenAI's shape)
   "response_format":         { "type": "json_schema", "json_schema": { "schema": { } } },
+
+  // function tools (Anthropic's shape, gated on "tools" capability)
+  "tools":                   [{ "name": "get_weather", "description": "...", "input_schema": { "type": "object", "properties": {} } }],
+  "tool_choice":             { "type": "auto" },  // "auto" | "any" | "none" | {"type": "tool", "name": "..."}
 
   "stream":                  true,
   "metadata":                {"k": "v"}   // string->string, passed through to the response
@@ -108,14 +114,16 @@ control. The exception is `depth.unknown: "verbatim"` (gpt-oss, for one): the
 template pastes any word in, so every value is accepted. The value reaches the
 template under the template's own variable name (`depth.variable`), whether or
 not thinking is on. Show the template's own words and never translate between models:
-there is no shared low/medium/high scale. Omitting it applies the in-force
-template's `depth.default` (which an operator may override per model via
-`chat_template.heylook.jinja`, so read `engine.thinking.depth.default` from
-`/v1/models` instead of assuming a publisher's upstream default). Note that
-HuggingFace training-only `{%- generation %}` / `{%- endgeneration %}` Jinja
-tags are not supported by standard Jinja2: a vendor MLX `chat_template.jinja`
-carrying them causes detection to return `engine.thinking: null` and omit
-`reasoning_effort` until overridden with a clean `chat_template.heylook.jinja`.
+there is no shared low/medium/high scale. Omitted `reasoning_effort` applies the in-force template's `depth.default`
+(including operator `chat_template.heylook.jinja` overrides, so read
+`engine.thinking.depth.default` from `/v1/models` rather than assuming a
+publisher default). Combining `thinking: false` (or `{"type": "disabled"}`)
+with a non-off `reasoning_effort` on a template where `off_rejects_depth` is
+true answers **400 before the stream opens**. Note that HuggingFace
+training-only `{%- generation %}` / `{%- endgeneration %}` Jinja tags are
+supported by heylook's engine-mirroring Jinja environment (`2.0.286+`), though
+older builds returned `engine.thinking: null` until cleaned in
+`chat_template.heylook.jinja`.
 
 | `depth` key | Meaning |
 |---|---|
@@ -135,6 +143,19 @@ harmony models, on masked-diffusion models, and combined with a continuation.
 On gguf, llama-server compiles the schema itself and can still refuse one; that
 refusal is a 400 (or an in-band `invalid_request_error`) in llama-server's
 words.
+
+### Tools
+
+Anthropic function tools are supported across both MLX (`mlx_vlm.tools`) and
+GGUF (`llama-server` `--jinja`) on models carrying the `"tools"` capability
+(sending `tools` to a model without `"tools"`, including diffusion models,
+answers 400):
+
+- `tools`: list of `{name, description?, input_schema}` (JSON Schema object).
+- `tool_choice`: `{"type": "auto" | "any" | "none"}` or
+  `{"type": "tool", "name": "..."}` (optional `disable_parallel_tool_use`).
+- Assistant responses emit `{"type": "tool_use", "id": "toolu_...", "name": "...", "input": {...}}` blocks (streamed via `content_block_start` + `input_json_delta`) with `stop_reason: "tool_use"`.
+- Return tool outputs in the next user message as `{"type": "tool_result", "tool_use_id": "toolu_...", "content": "..."}` blocks. Built-in Anthropic server tools (web search, bash, computer use) are not implemented.
 
 ### Continuation
 
@@ -159,7 +180,6 @@ sends, which are refused with a 422 that names the fix:
 
 | Sent | Answer |
 |---|---|
-| `tools`, `tool_choice` | 422: tool use is not built |
 | `logprobs`, `top_logprobs` | 422: removed |
 | `vision_tokens` | 422: removed; cap pixels client-side and ask `image-plan` for the cost |
 | `sampler`, `preset` | 422: named sampler bundles were removed; send the sampler fields. `/v1/presets` is a separate system and the client expands a preset into those fields |
@@ -288,9 +308,10 @@ structuring governs cache hit rates:
   "model": "...",
   "content": [
     { "type": "thinking", "thinking": "...", "text": "..." },
-    { "type": "text", "text": "..." }
+    { "type": "text", "text": "..." },
+    { "type": "tool_use", "id": "toolu_...", "name": "...", "input": {} }
   ],
-  "stop_reason": "end_turn" | "max_tokens" | "stop_sequence",
+  "stop_reason": "end_turn" | "max_tokens" | "stop_sequence" | "tool_use",
   "stop_sequence": null,
   "usage": { "input_tokens": 0, "output_tokens": 0,
              "cache_read_input_tokens": null,
@@ -299,7 +320,7 @@ structuring governs cache hit rates:
 }
 ```
 
-Output blocks are `text` and `thinking` only. Join `text` blocks for the
+Output blocks are `text`, `thinking`, and (when `tools` were passed) `tool_use`. Join `text` blocks for the
 answer; a `thinking` block is the model's reasoning, not its response. A
 thinking block carries its content under both `thinking` (Anthropic's field)
 and `text` (heylook's original); read `thinking`.
@@ -338,7 +359,9 @@ event: content_block_delta
 data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"..."}}
 
   (inside a thinking block the delta is instead
-   {"type":"thinking_delta","thinking":"...","text":"..."})
+   {"type":"thinking_delta","thinking":"...","text":"..."};
+   inside a tool_use block the delta is
+   {"type":"input_json_delta","partial_json":"..."})
 
 event: content_block_stop
 data: {"type":"content_block_stop","index":0}
@@ -481,10 +504,16 @@ headless admin callers only — **heylook's bundled web UI never sends
   `tailscale serve` that rewrite `Host` to `127.0.0.1`). Non-browser HTTP
   clients (`curl`, `httpx`, SDKs) omit both headers and pass; cookie-authenticated
   state changes additionally require at least one of `Origin` or `Sec-Fetch-Site`.
-- **No CORS & clickjacking protection**: the server sends no CORS headers and
-  attaches `Content-Security-Policy: frame-ancestors 'self'` (plus
-  `X-Frame-Options: SAMEORIGIN`) to every HTTP response. Browser clients must
-  be same-origin or call through a backend proxy.
+- **No CORS, security headers, SSRF guard & login rate limiting**: the server
+  sends no CORS headers and attaches `Content-Security-Policy: frame-ancestors 'self'`,
+  `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff`, and
+  `Referrer-Policy: same-origin` to every HTTP response (plus
+  `X-Accel-Buffering: no` on SSE and streaming PCM routes). `POST /login` is
+  per-peer rate-limited (10 failures / 60 s -> `429` + `Retry-After`) and
+  preserves only safe same-origin `?next=` return paths. Remote `http(s)` image
+  URLs on `/v1/messages` refuse non-public IPs (private, loopback, link-local,
+  multicast, reserved) and embedded credentials across up to 3 redirects, capped
+  at 25 MiB. Browser clients must be same-origin or call through a backend proxy.
 
 ## Request ids and cancelling
 
@@ -581,18 +610,24 @@ reported `stop_sequence`. It is indistinguishable from budget exhaustion:
       "speculative": { "drafter", "type", "in_force" },
       "decoding": { "mode": { "value": "autoregressive" }, "request_fields": { "value": null } },
       "steering": null,
-      "embedding": null
+      "embedding": null,
+      "audio": null
     } } ] }
 ```
 
 `capabilities` is what the server will serve; `modalities` is the checkpoint
-author's description. Gate on the former. The capabilities are `chat`,
-`vision`, `audio` (gguf only), `thinking` (a switch detected in the template in
-force), `reasoning_effort` (a detected depth control) and `thinking_budget`.
+author's description. Gate on the former. Chat capabilities are `chat`,
+`vision`, `audio` (gguf only), `tools`, `thinking` (a switch detected in the
+template in force), `reasoning_effort` (a detected depth control),
+`thinking_budget`, `loop_contrast`, and `layer_contrast`.
 An embedding model's row lists `embedding` plus its input modalities (`text`,
 `image`, `audio`, `video`) and no `chat`; its `engine.embedding` is the object
-`embeddings.md` describes, null on every chat model. Filter a chat selector on
-`chat`.
+`embeddings.md` describes, null on non-embedding rows. An audio model's row
+lists `stt` or `tts` (plus `tts_streaming`, `voice_cloning`, `tts_instruct`)
+and no `chat`; its `engine.audio` is the object `audio.md` describes (with
+`engine.runtime.value == "mlx-audio"` or `"coreai-ane"` and
+`engine.audio.compute == "ane"` on Apple Neural Engine speech bundles), null on
+non-audio rows. Filter a chat selector on `chat`.
 
 The `engine` object has one shape on every engine and answers for unloaded
 models too. `runtime`, `context`, `settings`, `cache`, `decoding` and
@@ -670,13 +705,16 @@ not resident is a **409**; a model served without images is a 400.
 
 ### Loading
 
-`POST /v1/models/{id}/load[?warm=true]` loads a model ahead of the first
-request. Unknown or disabled id is a 400; busy (every loaded model generating)
-is a 503 with `Retry-After`; any real load failure is a 500, the same split
-`/v1/messages` makes. `warm=true` also runs a 1-token generation to pay
-the Metal kernel JIT, behind the global generation gate; a failed warm is still
-a 200 with `warmed: false` and `warm_error`, and the model is loaded either
-way.
+`POST /v1/models/{id}/load[?warm=true&warm_vision=true]` loads a model ahead of
+the first request. Unknown or disabled id is a 400; busy (every loaded model
+generating) is a 503 with `Retry-After`; any real load failure is a 500, the
+same split `/v1/messages` makes. `warm=true` also runs a 1-token generation to
+pay the Metal kernel JIT, behind the global generation gate (and
+`warm_vision=true` additionally warms a VLM's vision tower on a tiny synthetic
+image); a failed warm is still a 200 with `warmed: false` and `warm_error`, and
+the model is loaded either way. Calling `/load` on an STT or TTS model preloads
+(and with `warm=true`, warms) it inside its isolated audio worker (`AudioRouter`
+or `CoreAIRouter`) without evicting the resident LLM or touching the LLM gate.
 
 One model is resident by default (LRU eviction), and one engine family at a
 time: loading an MLX model evicts resident gguf models and the reverse.
