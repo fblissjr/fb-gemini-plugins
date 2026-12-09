@@ -180,6 +180,8 @@ From Apple's bundled `swiftui-specialist` skill for SDK 27:
      - `onChange(of:perform:)` (1-arg closure) $\rightarrow$ `onChange(of:) { oldValue, newValue in ... }` or `onChange(of:) { ... }`
      - `.tabItem { ... }` $\rightarrow$ `Tab("Title", systemImage: "icon", value: id) { ... }`
      - `FileDocument` / `ReferenceFileDocument` $\rightarrow$ `Document` (`ReadableDocument` / `WritableDocument`)
+     - `NSApp.activate(ignoringOtherApps: true)` $\rightarrow$ `NSApp.activate()`
+     - `.foregroundStyle(.tint)` (note: `.foregroundStyle(.accent)` only compiles when an `"AccentColor"` asset catalog symbol generates `ShapeStyle.accent`)
 
 ---
 
@@ -426,11 +428,12 @@ func runEmbeddingModel(compiledBundleURL: URL, inputFloats: [Float]) throws -> [
 
 ## 9. Ground-Truth `.swiftinterface` & Bundled Apple Guide Queries (`swift_sdk_interface`)
 
-`sourcekit_mcp.py` indexes **four** local ground-truth sources inside `/Applications/Xcode.app`:
-1. **`System/Library/Frameworks/`**: `SwiftUI`, `SwiftUICore`, `DeveloperToolsSupport`, `AppKit`, `UIKit`, `Foundation`, `Observation`, `FoundationModels`, `_Vision_FoundationModels`, `CoreAI`, `SwiftData`, `StateReporting`, `MetricKit`, `WebKit`, `Metal`.
+`sourcekit_mcp.py` indexes **five** local ground-truth sources inside `/Applications/Xcode.app`:
+1. **`System/Library/Frameworks/` (`.swiftinterface`)**: `SwiftUI`, `SwiftUICore`, `DeveloperToolsSupport`, `AppKit`, `UIKit`, `Foundation`, `Observation`, `FoundationModels`, `_Vision_FoundationModels`, `CoreAI`, `SwiftData`, `StateReporting`, `MetricKit`, `WebKit`, `Metal`, `Speech`.
 2. **`System/Library/SubFrameworks/`**: `CoreAIRuntime`, `CoreAIDelegates`, `CoreAIAsset`, `CoreAICache`, `CoreAICompiler`, `CoreAICommon` (automatically searched when querying `module: "CoreAI"`).
 3. **`Developer/Library/Frameworks/` & `ManifestAPI`**: `Testing`, `Evaluations`, `AppIntentsTesting`, `XCUIAutomation`, `PackageDescription`.
-4. **Virtual Documentation Modules (`XcodeSkills`, `XcodeDocs`, `SwiftDiagnostics`)**:
+4. **C / Objective-C Framework Headers (`Frameworks/<Module>.framework/Headers/*.h`)**: Automatically scanned in `<15ms` for Objective-C `@interface`/`@protocol`/`NS_ENUM`/properties/methods and exported C functions (`CV_EXPORT`, `VT_EXPORT`, `CM_EXPORT`, `CF_EXPORT`, `CA_EXPORT`, `extern`), covering `ScreenCaptureKit`, `CoreVideo`, `VideoToolbox`, `AVFoundation` (plus `AVFAudio`), and `CoreAudio` without slow symbol-graph extraction.
+5. **Virtual Documentation Modules (`XcodeSkills`, `XcodeDocs`, `SwiftDiagnostics`)**:
    - `{"module": "XcodeSkills", "symbol": "State macro"}` $\rightarrow$ searches Apple's bundled Xcode 27 Agent Skills (`swiftui-whats-new-27`, `swiftui-specialist`, `building-document-based-swiftui-applications`, `app-resizability`, `app-intents-whats-new-27`, `modernize-tests`, etc.).
    - `{"module": "XcodeDocs", "symbol": "Liquid Glass"}` $\rightarrow$ searches Xcode's 20+ `AdditionalDocumentation` guides (`SwiftUI-Implementing-Liquid-Glass-Design.md`, `AppKit-Implementing-Liquid-Glass-Design.md`, `SwiftUI-New-Toolbar-Features.md`, `Swift-Concurrency-Updates.md`, `Swift-InlineArray-Span.md`, `FoundationModels-Using-on-device-LLM-in-your-app.md`).
    - `{"module": "SwiftDiagnostics", "symbol": "nonisolated-nonsending"}` $\rightarrow$ searches all 76 Swift 6.4 compiler diagnostic explanations.

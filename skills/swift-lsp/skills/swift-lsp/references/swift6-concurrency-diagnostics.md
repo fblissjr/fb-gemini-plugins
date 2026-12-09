@@ -138,3 +138,22 @@ Swift 6.4 (`@available(anyAppleOS 27.0, *)`) ships safe stack/inline and non-esc
    Call `swift_sdk_interface` with `module: "SwiftDiagnostics"` and `symbol` set to the diagnostic topic (e.g., `"conformance-isolation"`, `"isolated-conformances"`, `"nonisolated-nonsending-by-default"`, `"strict-memory-safety"`, `"sending-risks-data-race"`, `"use-any-apple-os-availability"`).
 3. **Check Delegate Witness Isolation in SDK 27.2**:
    Call `swift_sdk_interface` (`module: "AppKit"`, `symbol: "NSWindowDelegate"`) before implementing `AppKit` / `UIKit` delegates to check whether the method is already `@MainActor` in `MacOSX27.2.sdk`.
+
+---
+
+## 6. Multi-Target Isolation Firewalls, C/ObjC Media Bridges & Sandbox Testing
+
+Patterns verified across multi-target Swift 6.4 (`v6`) macOS 27.2+ and iOS 27.2+ packages:
+
+1. **Multi-Target Actor-Isolation Firewall**:
+   - Keep pure model, media, audio, and persistence targets `nonisolated` by default, and enable `.defaultIsolation(MainActor.self)` only on SwiftUI / AppKit / UIKit presentation targets.
+   - Inside a `.defaultIsolation(MainActor.self)` target, any lock-protected helper box read from a non-isolated `@Sendable` closure MUST be explicitly marked **`private nonisolated final class ...: @unchecked Sendable`**; otherwise the compiler infers `@MainActor` isolation on the helper class and rejects synchronous calls with `#ActorIsolatedCall`.
+2. **`NSLock.withLock` Mandatory in `async` Contexts**:
+   - Calling `lock.lock()` / `lock.unlock()` directly inside an `async` function fails in Swift 6.4 (`NS_SWIFT_UNAVAILABLE_FROM_ASYNC`). Always scope lock acquisition synchronously via `lock.withLock { ... }` without `await` inside the closure.
+3. **Bridging Non-`Sendable` Objective-C & CoreMedia Objects**:
+   - Mark `async` methods or initializers that receive non-`Sendable` Objective-C framework instances (`SCStream`, `SCContentFilter`, `SCStreamConfiguration`) with **`nonisolated(nonsending)`** (`SE-0461`) so they inherit the caller's isolation instead of triggering `sending` / `RegionIsolation` errors.
+   - On serial capture queues, wrap `CMSampleBuffer` and `CVPixelBuffer` in SDK 27's concurrency-safe `CMReadySampleBuffer<CMSampleBuffer.DynamicContent>(unsafeBuffer:)` and `CVReadOnlyPixelBuffer(unsafeBuffer:)` (binding Objective-C delegate parameters via `nonisolated(unsafe) let` on the serial callback queue) rather than passing raw C pointers across actor boundaries.
+4. **`isolated deinit` on `@MainActor` Classes**:
+   - When a `@MainActor` class holds non-`Sendable` C handles (`OpaquePointer`, Carbon `EventHotKeyRef`, AppKit observers) that must be torn down on deallocation, declare **`isolated deinit`** (`SE-0371`) so deinitialization runs on the main actor without data-race diagnostics.
+5. **Seatbelt-Aware Swift Testing Hardware Traits**:
+   - Inside restricted Seatbelt sandboxes (`sandbox-exec`), `MTLCreateSystemDefaultDevice()` returns `nil`, VideoToolbox hardware encoders reject creation (`-11834`), and `AF_UNIX` `connect()` returns `EPERM`. Gate hardware-dependent `@Test` cases with Swift Testing `.enabled(if: ...)` probes so `swift test` passes cleanly inside sandboxes while executing 100% of GPU/encoder/socket tests on real hardware.

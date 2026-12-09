@@ -30,6 +30,7 @@ When working in a Swift workspace targeting **macOS 27.2+ ("Golden Gate")** and 
 ### Rule 3 — Ground-Truth `.swiftinterface` & Bundled Apple Skill Lookup Before Guessing 27.2 APIs
 - Model training weights lag behind **macOS 27.2 ("Golden Gate")**, **iOS 27.2**, and **Swift 6.4.2** SDK additions, SubFrameworks, and `@available(macOS, unavailable)` annotations.
 - Whenever you are unsure of a modifier signature, initializer label, or platform availability in `SwiftUI`, `AppKit`, `UIKit`, `Observation`, `FoundationModels` (including `_Vision_FoundationModels`), `CoreAI` (`CoreAIRuntime`, `CoreAIDelegates`), `SwiftData`, `Testing`, `Evaluations`, or `AppIntentsTesting`, call **`swift_sdk_interface`** to read the exact declaration from the installed Xcode `.swiftinterface` on disk.
+- `swift_sdk_interface` also scans C/Objective-C framework headers (`Frameworks/<Module>.framework/Headers/*.h`) alongside `.swiftinterface` files, so media/system frameworks like `ScreenCaptureKit`, `CoreVideo`, `VideoToolbox`, `AVFoundation`, and `CoreAudio` resolve directly without slow symbol-graph extraction.
 - Set `include_guides: true` or query virtual modules `module: "XcodeSkills"`, `"XcodeDocs"`, or `"SwiftDiagnostics"` in `swift_sdk_interface` to search Apple's bundled Xcode 27 Agent Skills (`swiftui-whats-new-27`, `swiftui-specialist`, `building-document-based-swiftui-applications`, `macos-touch-gestures`, `siri-app-integration`, `siri-evaluations`, etc.), `AdditionalDocumentation` guides (Liquid Glass, New Toolbar Features, `Span`/`InlineArray`, `FoundationModels`), and Swift 6.4 compiler diagnostic docs—100% headlessly without needing Xcode GUI open.
 - **Always read the full task reference when a skill guide matches**: When `swift_sdk_interface(module: "XcodeSkills" | "XcodeDocs")` returns a match, either pass `full_content: true` (with `max_results: 3`) or call `read_file` on the returned `"file"` path in `/Applications/Xcode*.app/...` whenever you need the full skill decision tree or complete reference guide beyond the snippet.
 
@@ -49,7 +50,7 @@ When working in a Swift workspace targeting **macOS 27.2+ ("Golden Gate")** and 
 | Jump to symbol declaration, type definition, or protocol witness | `swift_definition` | `definition` | `file`, `line`, `symbol`, `kind: "definition" \| "typeDefinition" \| "implementation"` |
 | Find all semantic callers across the Swift workspace | `swift_references` | `references` | `file`, `line`, `symbol`, `include_declaration: false` |
 | Get file outline (`Struct`/`Actor`/`Protocol`/`Method`) or search workspace | `swift_symbols` | `symbols` | `file?`, `query?` |
-| Inspect Xcode 27.2+ `.swiftinterface` headers or bundled Apple Agent Skills / Guides | `swift_sdk_interface` | `sdk` | `module`, `symbol?`, `platform: "macos" \| "ios"`, `availability_filter?`, `include_guides?`, `full_content?` |
+| Inspect Xcode 27.2+ `.swiftinterface` & C/ObjC `.h` framework headers or bundled Apple Agent Skills / Guides | `swift_sdk_interface` | `sdk` | `module`, `symbol?`, `platform: "macos" \| "ios"`, `availability_filter?`, `include_guides?`, `full_content?` |
 | Audit active Xcode skills, docs, frameworks & `@available` additions against a baseline Xcode | *(CLI)* | `audit-xcode` | `--compare?`, `--available?` |
 
 ---
@@ -91,9 +92,10 @@ python3 "$SWIFT_LSP_PY" hover Sources/App/ContentView.swift --line 42 --symbol f
 python3 "$SWIFT_LSP_PY" definition Sources/App/ContentView.swift --line 42 --symbol fetchModels
 python3 "$SWIFT_LSP_PY" references Sources/App/ContentView.swift --line 42 --symbol fetchModels
 
-# 4. Search installed Xcode SDK .swiftinterface headers & bundled Xcode 27 guides
+# 4. Search installed Xcode SDK .swiftinterface & C/ObjC .h headers + bundled Xcode 27 guides
 python3 "$SWIFT_LSP_PY" sdk SwiftUI --symbol glassEffect --platform macos --guides
 python3 "$SWIFT_LSP_PY" sdk CoreAI --symbol NDArray --platform macos
+python3 "$SWIFT_LSP_PY" sdk ScreenCaptureKit --symbol SCRecordingOutput --platform macos
 python3 "$SWIFT_LSP_PY" sdk XcodeSkills --symbol "State macro" --full-content --max-results 2
 
 # 5. Audit a newly installed Xcode Beta against /Applications/Xcode.app

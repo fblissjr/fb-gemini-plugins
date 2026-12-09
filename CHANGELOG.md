@@ -4,6 +4,22 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.40.0] - 2026-12-09
+
+### Added
+
+- **`macos-media-capture` (`v0.1.0`)**:
+  - New standalone skill & plugin for Swift 6.4 and macOS 27.2+ ("Golden Gate") native media capture pipelines: Two-Gear `ScreenCaptureKit` (`SCRecordingOutput` before `startCapture()` vs. 15s `SCClipBufferingOutput` after `startCapture()`), zero-copy `IOSurface` + `CVMetalTextureCache` compositing and runtime `.metal` compute shaders, SDK 27 `AVAssetWriter.inputPixelBufferReceiver` / `inputReceiver` and `AVAssetReader.outputProvider` $\rightarrow$ ANE `SpeechAnalyzer`, zero-driver `CoreAudio` `CATapDescription` process taps with 2-call `CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer` planar/interleaved 48 kHz normalization and Track-0 Master Mixing (with `0.05s` silent-tap holdoff), self-excluded (`sharingType = .none`) Liquid Glass `NSPanel` HUDs, `Carbon.HIToolbox` global hotkeys, continuous-squircle `AppIcon.icns`, and sticky-TCC local codesigning.
+  - Includes progressive-disclosure references [`screencapturekit-metal-and-avassetwriter.md`](skills/macos-media-capture/skills/macos-media-capture/references/screencapturekit-metal-and-avassetwriter.md) and [`coreaudio-taps-mixing-and-sticky-tcc.md`](skills/macos-media-capture/skills/macos-media-capture/references/coreaudio-taps-mixing-and-sticky-tcc.md).
+- **`swift-lsp` (`v0.2.0` $\rightarrow$ `v0.3.0`)**:
+  - Added fast (`<15ms`) C / Objective-C framework `.h` header parsing (`find_module_header_files`, `parse_clang_header_declarations`, `"AVFoundation": ["AVFoundation", "AVFAudio"]`) to [`sourcekit_mcp.py`](skills/swift-lsp/skills/swift-lsp/scripts/sourcekit_mcp.py) with unit test coverage in [`test_sourcekit_mcp.py`](skills/swift-lsp/tests/test_sourcekit_mcp.py), enabling `swift_sdk_interface` to resolve `ScreenCaptureKit`, `CoreVideo`, `VideoToolbox`, `AVFoundation`, and `CoreAudio` declarations directly from installed Xcode SDK headers.
+  - Added Section 6 to [`swift6-concurrency-diagnostics.md`](skills/swift-lsp/skills/swift-lsp/references/swift6-concurrency-diagnostics.md) covering multi-target actor-isolation firewalls (`private nonisolated final class ...: @unchecked Sendable`), `NSLock.withLock` in `async` functions, `nonisolated(nonsending)` + `CMReadySampleBuffer` / `CVReadOnlyPixelBuffer` bridging, `isolated deinit`, and Seatbelt-safe Swift Testing `.enabled(if: ...)` traits.
+
+### Changed
+
+- **`swift-lsp` (`v0.2.0` $\rightarrow$ `v0.3.0`)**:
+  - Updated [`SKILL.md`](skills/swift-lsp/skills/swift-lsp/SKILL.md), [`dual-sdk-macos-ios-27.md`](skills/swift-lsp/skills/swift-lsp/references/dual-sdk-macos-ios-27.md), [`sourcekit-lsp-and-indexing.md`](skills/swift-lsp/skills/swift-lsp/references/sourcekit-lsp-and-indexing.md), [`plugin.json`](skills/swift-lsp/plugin.json), [`.claude-plugin/plugin.json`](skills/swift-lsp/.claude-plugin/plugin.json), and [`skills/swift-lsp/README.md`](skills/swift-lsp/README.md) with C/ObjC `.h` header lookup, `NSApp.activate()`, `.foregroundStyle(.tint)`, and sandboxed SwiftPM / headless multi-module iOS 27.2 Simulator verification commands.
+
 ## [0.39.1] - 2026-12-09
 
 ### Changed

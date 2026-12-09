@@ -78,6 +78,19 @@ fb-gemini-plugins/
 │   │   │           ├── domain-playbooks.md
 │   │   │           └── hyde-theory-and-patterns.md
 │   │   └── README.md                        # Plugin and dual-platform documentation
+│   ├── macos-media-capture/                 # macOS 27.2+ ScreenCaptureKit, Metal, CoreAudio taps & HUDs (v0.1.0)
+│   │   ├── plugin.json                      # Native Antigravity plugin manifest
+│   │   ├── .claude-plugin/
+│   │   │   └── plugin.json                  # Claude Code plugin manifest (kept at identical version)
+│   │   ├── assets/
+│   │   │   └── logo.svg                     # 128x128 square SVG icon for App/Marketplace cards
+│   │   ├── skills/
+│   │   │   └── macos-media-capture/
+│   │   │       ├── SKILL.md                 # Self-contained skill (Antigravity + Gemini Spark + Claude Code)
+│   │   │       └── references/              # Two-Gear SCStream/Metal/AVAssetWriter & CoreAudio/TCC playbooks
+│   │   │           ├── screencapturekit-metal-and-avassetwriter.md
+│   │   │           └── coreaudio-taps-mixing-and-sticky-tcc.md
+│   │   └── README.md                        # Plugin and multi-platform documentation
 │   ├── omni-flash-prompting/                # Gemini Omni 1.2 Flash prompting & storyboard linter/compiler (v0.1.0)
 │   │   ├── plugin.json                      # Native Antigravity plugin manifest
 │   │   ├── .claude-plugin/
@@ -135,7 +148,7 @@ fb-gemini-plugins/
 │   │   │           ├── counterparty-archetypes.md
 │   │   │           └── hidden-state-and-debrief.md
 │   │   └── README.md                        # Plugin and dual-platform documentation
-│   ├── swift-lsp/                           # SourceKit-LSP MCP bridge & macOS/iOS 27.2+ SDK inspector (v0.2.0)
+│   ├── swift-lsp/                           # SourceKit-LSP MCP bridge & macOS/iOS 27.2+ SDK inspector (v0.3.0)
 │   │   ├── plugin.json                      # Native Antigravity plugin manifest
 │   │   ├── .claude-plugin/
 │   │   │   └── plugin.json                  # Claude Code plugin manifest (kept at identical version)
@@ -410,6 +423,7 @@ agy plugin validate skills/council-of-rivals --strict --json
 agy plugin validate skills/epistemic-fork --strict --json
 agy plugin validate skills/heylook-provider --strict --json
 agy plugin validate skills/hypothetical-diff --strict --json
+agy plugin validate skills/macos-media-capture --strict --json
 agy plugin validate skills/omni-flash-prompting --strict --json
 agy plugin validate skills/path-privacy --strict --json
 agy plugin validate skills/sparring-partner --strict --json

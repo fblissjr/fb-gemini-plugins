@@ -1,0 +1,23 @@
+{
+  "name": "macos-media-capture",
+  "version": "0.1.0",
+  "description": "Swift 6.4 and macOS 27.2+ (Golden Gate) media capture architecture: Two-Gear ScreenCaptureKit (SCRecordingOutput & SCClipBufferingOutput), zero-copy IOSurface + CVMetalTextureCache compositing, SDK 27 AVAssetWriter receivers, CoreAudio CATapDescription process taps & Track-0 master mixing, ANE SpeechAnalyzer captions, self-excluded Liquid Glass NSPanel HUDs, and sticky-TCC codesigning.",
+  "author": {
+    "name": "fblissjr"
+  },
+  "repository": "https://github.com/fblissjr/fb-gemini-plugins",
+  "license": "MIT",
+  "keywords": [
+    "swift",
+    "swift-6",
+    "macos-27",
+    "screencapturekit",
+    "metal",
+    "coreaudio",
+    "avfoundation",
+    "speech-analyzer",
+    "appkit",
+    "antigravity",
+    "gemini-spark"
+  ]
+}

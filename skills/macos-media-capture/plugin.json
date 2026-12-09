@@ -1,0 +1,31 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "macos-media-capture",
+  "displayName": "macOS 27.2+ Media Capture, Metal & CoreAudio Taps",
+  "version": "0.1.0",
+  "description": "Swift 6.4 and macOS 27.2+ (Golden Gate) media capture architecture: Two-Gear ScreenCaptureKit (SCRecordingOutput & SCClipBufferingOutput), zero-copy IOSurface + CVMetalTextureCache compositing, SDK 27 AVAssetWriter receivers, CoreAudio CATapDescription process taps & Track-0 master mixing, ANE SpeechAnalyzer captions, self-excluded Liquid Glass NSPanel HUDs, and sticky-TCC codesigning.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "fblissjr"
+  },
+  "repository": "https://github.com/fblissjr/fb-gemini-plugins",
+  "license": "MIT",
+  "keywords": [
+    "swift",
+    "swift-6",
+    "macos-27",
+    "screencapturekit",
+    "metal",
+    "coreaudio",
+    "avfoundation",
+    "speech-analyzer",
+    "appkit",
+    "antigravity",
+    "gemini-spark"
+  ],
+  "suggestedPrompts": [
+    "Design a Two-Gear macOS 27.2+ ScreenCaptureKit recorder using SCRecordingOutput + SCClipBufferingOutput for direct capture and IOSurface + CVMetalTextureCache for PiP and custom Metal shaders",
+    "Implement a zero-driver CoreAudio CATapDescription per-app audio tap with planar/interleaved 48 kHz normalization and a Track-0 Master Mix that never stalls on silent taps",
+    "Build a self-excluded (sharingType = .none) Liquid Glass floating NSPanel HUD, Carbon.HIToolbox global hotkeys, and sticky-TCC local codesigning scripts for a macOS 27.2+ app"
+  ]
+}

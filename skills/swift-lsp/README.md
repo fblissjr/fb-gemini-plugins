@@ -1,8 +1,8 @@
 # swift-lsp
 
-last updated: 2026-11-09
+last updated: 2026-12-09
 
-A **SourceKit-LSP (`xcrun sourcekit-lsp`) MCP Bridge, Xcode 27.2+ SDK `.swiftinterface` Inspector & Bundled Apple Agent Skills Search Plugin** (`v0.2.0`) for **Swift 6.4+, macOS 27.2+ ("Golden Gate"), and iOS 27.2+** development across **Google Antigravity** (`agy` CLI v1.4.0+ and Antigravity App v2.24.0+), **Claude Code**, **Gemini CLI**, and **Gemini Spark** (`Customize > Skills` and Gemini Enterprise).
+A **SourceKit-LSP (`xcrun sourcekit-lsp`) MCP Bridge, Xcode 27.2+ SDK `.swiftinterface` & C/ObjC `.h` Header Inspector & Bundled Apple Agent Skills Search Plugin** (`v0.3.0`) for **Swift 6.4+, macOS 27.2+ ("Golden Gate"), and iOS 27.2+** development across **Google Antigravity** (`agy` CLI v1.4.0+ and Antigravity App v2.24.0+), **Claude Code**, **Gemini CLI**, and **Gemini Spark** (`Customize > Skills` and Gemini Enterprise).
 
 ---
 
@@ -37,7 +37,7 @@ This plugin is fully self-contained; it can be used alone or chained with other 
 | **`swift_definition`** | `definition` | Symbol-anchored `textDocument/definition`, `typeDefinition`, or `implementation` with inline `±4` line target source snippets. | [`references/sourcekit-lsp-and-indexing.md`](skills/swift-lsp/references/sourcekit-lsp-and-indexing.md) |
 | **`swift_references`** | `references` | Finds all semantic call sites across the indexed Swift workspace (`IndexStoreDB`) with 1-line previews. | [`references/sourcekit-lsp-and-indexing.md`](skills/swift-lsp/references/sourcekit-lsp-and-indexing.md) |
 | **`swift_symbols`** | `symbols` | Extracts hierarchical file outlines (`Struct`, `Class`, `Actor`, `Protocol`, `Method`, `Property`) or searches workspace-wide symbols. | [`references/sourcekit-lsp-and-indexing.md`](skills/swift-lsp/references/sourcekit-lsp-and-indexing.md) |
-| **`swift_sdk_interface`** | `sdk` | Searches installed Xcode `MacOSX` and `iPhoneSimulator` `.swiftinterface` modules (`SwiftUI`, `AppKit`, `UIKit`, `Observation`, `FoundationModels`, `CoreAI`, `SwiftData`, `Testing`, `Evaluations`) and bundled Xcode 27 guides (`XcodeSkills`, `XcodeDocs`, `SwiftDiagnostics`). | [`references/dual-sdk-macos-ios-27.md`](skills/swift-lsp/references/dual-sdk-macos-ios-27.md) |
+| **`swift_sdk_interface`** | `sdk` | Searches installed Xcode `MacOSX` and `iPhoneSimulator` `.swiftinterface` modules (`SwiftUI`, `AppKit`, `UIKit`, `Observation`, `FoundationModels`, `CoreAI`, `SwiftData`, `Testing`, `Evaluations`), C/ObjC `.h` framework headers (`ScreenCaptureKit`, `CoreVideo`, `VideoToolbox`, `AVFoundation`, `CoreAudio`), and bundled Xcode 27 guides (`XcodeSkills`, `XcodeDocs`, `SwiftDiagnostics`). | [`references/dual-sdk-macos-ios-27.md`](skills/swift-lsp/references/dual-sdk-macos-ios-27.md) |
 
 ---
 
@@ -71,11 +71,12 @@ python3 "$SWIFT_LSP_PY" definition Sources/App/ContentView.swift --line 42 --sym
 python3 "$SWIFT_LSP_PY" references Sources/App/ContentView.swift --line 42 --symbol fetchModels
 ```
 
-### 4. Search Installed Xcode `.swiftinterface` Headers & Bundled Xcode 27 Guides
+### 4. Search Installed Xcode `.swiftinterface` & C/ObjC `.h` Headers + Bundled Xcode 27 Guides
 
 ```bash
 python3 "$SWIFT_LSP_PY" sdk SwiftUI --symbol glassEffect --platform macos --guides
 python3 "$SWIFT_LSP_PY" sdk CoreAI --symbol NDArray --platform macos
+python3 "$SWIFT_LSP_PY" sdk ScreenCaptureKit --symbol SCRecordingOutput --platform macos
 python3 "$SWIFT_LSP_PY" sdk XcodeSkills --symbol "State macro"
 ```
 
@@ -129,9 +130,9 @@ Plugins installed in **Antigravity CLI (`agy`)** and **Antigravity App** share `
 
 ```text
 skills/swift-lsp/
-├── plugin.json                                         # Native Antigravity plugin manifest (v0.2.0)
+├── plugin.json                                         # Native Antigravity plugin manifest (v0.3.0)
 ├── .claude-plugin/
-│   └── plugin.json                                     # Claude Code plugin manifest (v0.2.0)
+│   └── plugin.json                                     # Claude Code plugin manifest (v0.3.0)
 ├── mcp_config.json                                     # Stdio MCP server configuration (swift-lsp-sourcekit)
 ├── assets/
 │   └── logo.svg                                        # 128x128 square SVG icon for App/Marketplace cards

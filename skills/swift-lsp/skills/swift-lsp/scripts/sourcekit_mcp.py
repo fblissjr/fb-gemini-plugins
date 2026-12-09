@@ -36,7 +36,7 @@ DEFAULT_MIN_OS_VERSION = "27.2"
 DEFAULT_MODULE_CACHE_DIR = "/tmp/swift-lsp-module-cache"
 DEFAULT_SCRATCH_DIR = "/tmp/swift-lsp-scratch"
 SERVER_NAME = "swift-lsp-sourcekit"
-SERVER_VERSION = "0.2.0"
+SERVER_VERSION = "0.3.0"
 
 LSP_SYMBOL_KINDS: Dict[int, str] = {
     1: "File",
@@ -99,6 +99,7 @@ COMPANION_EXPORTED_MODULES: Dict[str, List[str]] = {
         "_Testing_CoreTransferable",
     ],
     "Evaluations": ["Evaluations", "SiriEvaluations"],
+    "AVFoundation": ["AVFoundation", "AVFAudio"],
 }
 
 VIRTUAL_DOC_MODULES = {"XcodeSkills", "XcodeDocs", "AdditionalDocumentation", "SwiftDiagnostics"}
@@ -2104,6 +2105,242 @@ def find_module_swiftinterfaces(
     return found
 
 
+def find_module_header_files(
+    sdk_path: str,
+    module_name: str,
+) -> List[pathlib.Path]:
+    """Locate C / Objective-C `.h` framework headers for `module_name` (and companion/umbrella subframeworks)."""
+    root = pathlib.Path(sdk_path)
+    platform_dev_root = root.parent.parent
+    mod_names = COMPANION_EXPORTED_MODULES.get(module_name, [module_name])
+    header_dirs: List[pathlib.Path] = []
+    for mod in mod_names:
+        candidates = [
+            root / "System" / "Library" / "Frameworks" / f"{mod}.framework" / "Headers",
+            root / "System" / "Library" / "SubFrameworks" / f"{mod}.framework" / "Headers",
+            platform_dev_root / "Library" / "Frameworks" / f"{mod}.framework" / "Headers",
+        ]
+        for d in candidates:
+            if d.is_dir() and d not in header_dirs:
+                header_dirs.append(d)
+        umbrella_sub = root / "System" / "Library" / "Frameworks" / f"{mod}.framework" / "Frameworks"
+        if umbrella_sub.is_dir():
+            for sub_fw in sorted(umbrella_sub.glob("*.framework")):
+                sub_h = sub_fw / "Headers"
+                if sub_h.is_dir() and sub_h not in header_dirs:
+                    header_dirs.append(sub_h)
+
+    found: List[pathlib.Path] = []
+    for d in header_dirs:
+        for h in sorted(d.glob("*.h")):
+            if h not in found:
+                found.append(h)
+    return found
+
+
+_OBJC_CONTAINER_RE = re.compile(
+    r"^\s*@(?:interface|protocol)\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\b(?![\s;]*$|\s*;)"
+)
+_OBJC_ENUM_RE = re.compile(
+    r"^\s*typedef\s+NS_(?:CLOSED_|ERROR_)?(?:ENUM|OPTIONS)\s*\([^,]+,\s*(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*\)"
+)
+_C_TYPEDEF_REF_RE = re.compile(
+    r"^\s*typedef\s+(?:const\s+)?struct\s+[A-Za-z0-9_]*\s*\*\s*(?:CM_BRIDGED_TYPE\([^)]*\)\s*)?(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*;"
+)
+_OBJC_METHOD_RE = re.compile(
+    r"^\s*[-+]\s*\([^)]+\)\s*(?P<first_sel>[A-Za-z_][A-Za-z0-9_]*)"
+)
+_C_EXPORT_FUNC_RE = re.compile(
+    r"^\s*(?:CV_EXPORT|VT_EXPORT|CM_EXPORT|CF_EXPORT|CA_EXPORT|extern)\b(?![^\n]*\bconst\b)"
+)
+_TRAILING_CLANG_MACROS_RE = re.compile(
+    r"\b(?:API_AVAILABLE|API_DEPRECATED|API_UNAVAILABLE|NS_SWIFT_NAME|NS_SWIFT_ASYNC_NAME|"
+    r"NS_REFINED_FOR_SWIFT|NS_DESIGNATED_INITIALIZER|NS_UNAVAILABLE|CV_AVAILABLE|"
+    r"CF_AVAILABLE|__OSX_AVAILABLE_STARTING|__IOS_AVAILABLE)\b.*$"
+)
+_IGNORED_C_MACRO_NAMES = {
+    "API_AVAILABLE",
+    "API_DEPRECATED",
+    "API_UNAVAILABLE",
+    "NS_ASSUME_NONNULL_BEGIN",
+    "NS_ASSUME_NONNULL_END",
+    "CF_ASSUME_NONNULL_BEGIN",
+    "CF_ASSUME_NONNULL_END",
+    "CF_IMPLICIT_BRIDGING_ENABLED",
+    "CF_IMPLICIT_BRIDGING_DISABLED",
+    "NS_SWIFT_NAME",
+    "NS_SWIFT_SENDABLE",
+}
+
+
+def _extract_objc_property_name(stmt: str) -> Optional[str]:
+    cleaned = _TRAILING_CLANG_MACROS_RE.sub("", stmt).strip().rstrip(";").strip()
+    block_m = re.search(r"\(\^\s*(?:_Nullable|_Nonnull|nullable|nonnull)?\s*(?P<bname>[A-Za-z_][A-Za-z0-9_]*)\s*\)", cleaned)
+    if block_m:
+        return block_m.group("bname")
+    ident_m = re.search(r"(?P<pname>[A-Za-z_][A-Za-z0-9_]*)\s*$", cleaned)
+    return ident_m.group("pname") if ident_m else None
+
+
+def _extract_objc_selector(stmt: str) -> str:
+    body = re.sub(r"^\s*[-+]\s*\([^)]+\)\s*", "", stmt)
+    body = _TRAILING_CLANG_MACROS_RE.sub("", body).strip().rstrip(";").strip()
+    parts = re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\s*:", body)
+    if parts:
+        return "".join(f"{p}:" for p in parts)
+    m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)", body)
+    return m.group(1) if m else "method"
+
+
+def parse_clang_header_declarations(
+    header_files: List[pathlib.Path],
+    symbol_query: Optional[str] = None,
+    availability_filter: Optional[str] = None,
+    max_results: int = 25,
+) -> List[Dict[str, Any]]:
+    """Parse Objective-C and C framework `.h` headers for classes, protocols, properties, methods, enums, and C APIs."""
+    sym_lower = symbol_query.lower() if symbol_query else None
+    avail_lower = availability_filter.lower() if availability_filter else None
+    scored: List[Tuple[int, int, Dict[str, Any]]] = []
+
+    for hfile in header_files:
+        try:
+            text = hfile.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        mod_label = hfile.parent.parent.name.replace(".framework", "")
+        lines = text.splitlines()
+        n = len(lines)
+        current_container: Optional[str] = None
+        current_container_avail: List[str] = []
+        i = 0
+
+        while i < n:
+            line = lines[i]
+            stripped = line.strip()
+            if not stripped or stripped.startswith("//") or stripped.startswith("#"):
+                i += 1
+                continue
+            if stripped.startswith("@end"):
+                current_container = None
+                current_container_avail = []
+                i += 1
+                continue
+
+            kind: Optional[str] = None
+            ident: Optional[str] = None
+            end_idx = i
+
+            cont_m = _OBJC_CONTAINER_RE.match(line)
+            enum_m = _OBJC_ENUM_RE.match(line) if not cont_m else None
+            tref_m = _C_TYPEDEF_REF_RE.match(line) if not (cont_m or enum_m) else None
+            meth_m = _OBJC_METHOD_RE.match(line) if not (cont_m or enum_m or tref_m) else None
+
+            if cont_m and not stripped.endswith(";"):
+                kind = "protocol" if "@protocol" in stripped else "class"
+                ident = cont_m.group("name")
+                current_container = ident
+                prev_av = [
+                    lines[k].strip()
+                    for k in range(max(0, i - 4), i + 1)
+                    if "API_AVAILABLE" in lines[k] or "NS_SWIFT_" in lines[k]
+                ]
+                current_container_avail = prev_av
+            elif enum_m:
+                kind = "enum"
+                ident = enum_m.group("name")
+                while end_idx + 1 < min(n, i + 18) and "}" not in lines[end_idx]:
+                    end_idx += 1
+            elif tref_m:
+                kind = "typealias"
+                ident = tref_m.group("name")
+            elif stripped.startswith("@property"):
+                while end_idx + 1 < min(n, i + 5) and ";" not in lines[end_idx]:
+                    end_idx += 1
+                stmt = " ".join(lines[k].strip() for k in range(i, end_idx + 1))
+                ident = _extract_objc_property_name(stmt)
+                kind = "var" if ident else None
+            elif meth_m:
+                while end_idx + 1 < min(n, i + 8) and ";" not in lines[end_idx]:
+                    end_idx += 1
+                stmt = " ".join(lines[k].strip() for k in range(i, end_idx + 1))
+                if "NS_UNAVAILABLE" in stmt:
+                    i = end_idx + 1
+                    continue
+                swift_nm = re.search(r"NS_SWIFT_(?:ASYNC_)?NAME\(\s*([A-Za-z0-9_.:()]+)\s*\)", stmt)
+                sel = swift_nm.group(1) if swift_nm else _extract_objc_selector(stmt)
+                ident = sel
+                kind = "init" if sel.startswith("init") else "func"
+            elif _C_EXPORT_FUNC_RE.match(line):
+                while end_idx + 1 < min(n, i + 10) and ";" not in lines[end_idx]:
+                    end_idx += 1
+                stmt = " ".join(lines[k].strip() for k in range(i, end_idx + 1))
+                fn_m = re.search(r"\b(?P<fname>[A-Za-z_][A-Za-z0-9_]*)\s*\(", stmt)
+                if fn_m and fn_m.group("fname") not in _IGNORED_C_MACRO_NAMES:
+                    ident = fn_m.group("fname")
+                    kind = "func"
+
+            if kind and ident:
+                pre_lines: List[str] = []
+                for k in range(max(0, i - 6), i):
+                    pl = lines[k].rstrip()
+                    pls = pl.strip()
+                    if any(tok in pls for tok in ("API_AVAILABLE", "API_UNAVAILABLE", "NS_SWIFT_", "@abstract")):
+                        pre_lines.append(pl)
+                block_lines = pre_lines + [ln.rstrip() for ln in lines[i : end_idx + 1]]
+                if not any("API_AVAILABLE" in ln for ln in block_lines) and current_container_avail and kind in ("var", "func", "init"):
+                    block_lines = list(current_container_avail) + block_lines
+                block_text = "\n".join(block_lines)
+                block_lower = block_text.lower()
+                cont_lower = current_container.lower() if current_container else ""
+
+                if sym_lower and sym_lower not in block_lower and sym_lower not in cont_lower:
+                    i = end_idx + 1
+                    continue
+                if avail_lower and avail_lower not in block_lower:
+                    i = end_idx + 1
+                    continue
+
+                short_ident = ident.split("(")[0].split(":")[0]
+                score = 1
+                if sym_lower:
+                    id_low = short_ident.lower()
+                    if short_ident == symbol_query and kind in ("class", "protocol", "enum", "typealias", "func"):
+                        score = 5
+                    elif id_low == sym_lower:
+                        score = 4
+                    elif cont_lower == sym_lower:
+                        score = 3
+                    elif id_low.startswith(sym_lower):
+                        score = 2
+                    else:
+                        score = 1
+
+                entry: Dict[str, Any] = {
+                    "line": i + 1,
+                    "kind": kind,
+                    "name": ident,
+                    "declaration": block_text,
+                    "module": mod_label,
+                    "source": "clang_header",
+                    "header_file": str(hfile),
+                }
+                if current_container and kind not in ("class", "protocol"):
+                    entry["extended_type"] = f"{mod_label}.{current_container}"
+                scored.append((score, -(i + 1), entry))
+                if not sym_lower and len(scored) >= max_results:
+                    break
+                i = end_idx + 1
+                continue
+            i += 1
+        if not sym_lower and len(scored) >= max_results:
+            break
+
+    if sym_lower:
+        scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [item[2] for item in scored[:max_results]]
+
+
 _ATTR_ARGS_PAT = r'\((?:"[^"]*"|[^)])*\)'
 _MOD_OR_ATTR_TOKEN = (
     r"(?:@[A-Za-z0-9_:`]+(?:" + _ATTR_ARGS_PAT + r")?"
@@ -2496,13 +2733,14 @@ def search_sdk_interface(
         }
 
     interface_files = find_module_swiftinterfaces(sdk_path, module_name, platform=platform)
-    if not interface_files:
+    header_files = find_module_header_files(sdk_path, module_name)
+    if not interface_files and not header_files:
         return {
             "module": module_name,
             "platform": platform,
             "sdk_path": sdk_path,
             "sdk_version": sdk_info.get("version"),
-            "error": f"No `.swiftinterface` found for module `{module_name}` in `{sdk_path}`",
+            "error": f"No `.swiftinterface` or framework `.h` headers found for module `{module_name}` in `{sdk_path}`",
             "matches": [],
         }
 
@@ -2524,11 +2762,30 @@ def search_sdk_interface(
             per_file_matches.append(file_matches)
             all_matches.extend(file_matches)
 
+    searched_headers = False
+    if header_files and (not interface_files or len(all_matches) < max_results):
+        searched_headers = True
+        header_matches = parse_clang_header_declarations(
+            header_files,
+            symbol_query=symbol_query,
+            availability_filter=availability_filter,
+            max_results=max_results,
+        )
+        existing_keys = {(str(m.get("kind")), str(m.get("name")), str(m.get("extended_type", ""))) for m in all_matches}
+        dedup_headers = [
+            hm
+            for hm in header_matches
+            if (str(hm.get("kind")), str(hm.get("name")), str(hm.get("extended_type", ""))) not in existing_keys
+        ]
+        if dedup_headers:
+            per_file_matches.append(dedup_headers)
+            all_matches.extend(dedup_headers)
+
     if symbol_query:
         sym_l = symbol_query.lower()
 
         def _rank(m: Dict[str, Any]) -> Tuple[int, int]:
-            raw_nm = str(m.get("name", "")).split(".")[-1]
+            raw_nm = str(m.get("name", "")).split(".")[-1].split("(")[0].split(":")[0]
             nm = raw_nm.lower()
             kw = str(m.get("kind", ""))
             ext_nm = str(m.get("extended_type", "")).split(".")[-1].lower()
@@ -2568,13 +2825,15 @@ def search_sdk_interface(
         "platform": platform,
         "sdk_path": sdk_path,
         "sdk_version": sdk_info.get("version"),
-        "swiftinterface_file": str(interface_files[0]),
+        "swiftinterface_file": str(interface_files[0]) if interface_files else (str(header_files[0]) if header_files else None),
         "searched_swiftinterfaces": [str(f) for f in interface_files],
         "symbol_query": symbol_query,
         "availability_filter": availability_filter,
         "count": len(trimmed),
         "matches": trimmed,
     }
+    if searched_headers:
+        result["searched_headers_count"] = len(header_files)
     if include_guides:
         result["guide_matches"] = search_xcode_guides(
             query=symbol_query or module_name,
@@ -2930,8 +3189,8 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
     {
         "name": "swift_sdk_interface",
         "description": (
-            "Search the installed Xcode `MacOSX` or `iPhoneSimulator` SDK `.swiftinterface` files "
-            "(e.g. `SwiftUI`, `AppKit`, `UIKit`, `Foundation`, `Observation`, `FoundationModels`, `CoreAI`, `SwiftData`, `Testing`, `Evaluations`, `Metal`) "
+            "Search the installed Xcode `MacOSX` or `iPhoneSimulator` SDK `.swiftinterface` files and C/Objective-C framework `.h` headers "
+            "(e.g. `SwiftUI`, `AppKit`, `UIKit`, `Foundation`, `Observation`, `FoundationModels`, `CoreAI`, `SwiftData`, `Testing`, `Evaluations`, `Metal`, `ScreenCaptureKit`, `CoreVideo`, `VideoToolbox`, `AVFoundation`, `CoreAudio`) "
             "or bundled Xcode 27 Agent Skills & Guides (`XcodeSkills`, `XcodeDocs`, `SwiftDiagnostics`) "
             "for exact macOS 27.2+ and iOS 27.2+ API signatures, `@available` attributes, and `@MainActor`/`Sendable` annotations."
         ),
@@ -2941,7 +3200,7 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
                 "module": {
                     "type": "string",
                     "description": (
-                        "Framework or module name (e.g., 'SwiftUI', 'AppKit', 'UIKit', 'Observation', 'FoundationModels', 'CoreAI', 'SwiftData', 'Testing') "
+                        "Framework or module name (e.g., 'SwiftUI', 'AppKit', 'UIKit', 'Observation', 'FoundationModels', 'CoreAI', 'SwiftData', 'Testing', 'ScreenCaptureKit', 'CoreVideo', 'VideoToolbox', 'AVFoundation', 'CoreAudio') "
                         "or virtual doc corpus ('XcodeSkills', 'XcodeDocs', 'SwiftDiagnostics')."
                     ),
                 },

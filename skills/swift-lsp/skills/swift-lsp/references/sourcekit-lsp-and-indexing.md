@@ -100,6 +100,14 @@ For standalone macOS desktop apps (`NavigationSplitView`, `NSPanel`, `MenuBarExt
    - In `MacOSX27.2.sdk/SDKSettings.plist`, `ValidDeploymentTargets` lists `["26.6", "27.0", "27.2"]` (skipping `27.1`). Setting `MACOSX_DEPLOYMENT_TARGET = 27.1` triggers build-setting validation warnings in Xcode 27.2; always use **`27.0`** (in `Package.swift` `.macOS(.v27)`) or **`27.2`** (for `-target arm64-apple-macosx27.2`).
 4. **Module Selector Syntax (`Module::Symbol`) for Ambiguous Type Names**:
    - Swift 6.4 obsoletes legacy workarounds when two imported modules define the same type name (e.g., a custom `Tab` struct colliding with `SwiftUI.Tab`). Use Swift 6.4 module selector syntax **`SwiftUI::Tab`** or **`AppKit::NSView`** (`option-obsoleted-by-module-selectors`).
+5. **Sandboxed SwiftPM Builds & Headless Multi-Module iOS 27.2 Simulator Typechecking**:
+   - Inside restricted sandboxes where `<HOME>/Library/Caches` or `/var/folders/.../clang/ModuleCache` is read-only, redirect scratch and module caches to `/tmp`:
+     ```bash
+     TMPDIR=/tmp CLANG_MODULE_CACHE_PATH=/tmp/swift-clang-cache \
+       xcrun swift test --disable-sandbox --scratch-path /tmp/swift-build \
+       -Xswiftc -module-cache-path -Xswiftc /tmp/swift-modcache
+     ```
+   - To verify an entire multi-module cross-platform SwiftPM stack against `arm64-apple-ios27.2-simulator` on macOS without Xcode GUI, emit `.swiftmodule` files in dependency order (`-emit-module -emit-module-path /tmp/ios-out/<Mod>.swiftmodule`) and typecheck the top UI module with `-default-isolation MainActor -I /tmp/ios-out -typecheck`.
 
 ---
 

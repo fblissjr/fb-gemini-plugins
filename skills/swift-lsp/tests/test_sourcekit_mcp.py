@@ -241,6 +241,35 @@ time.sleep(30)
         self.assertGreaterEqual(skills_res["count"], 1)
         self.assertIn("state-macro", skills_res["matches"][0]["file"])
 
+        # 1b. Test Clang/ObjC .h header fallback for media frameworks (ScreenCaptureKit, CoreVideo, VideoToolbox)
+        sck_res = sourcekit_mcp.search_sdk_interface(
+            module_name="ScreenCaptureKit",
+            symbol_query="SCRecordingOutput",
+            platform="macos",
+            max_results=10,
+        )
+        self.assertGreaterEqual(sck_res["count"], 1)
+        self.assertEqual(sck_res["matches"][0]["name"], "SCRecordingOutput")
+        self.assertEqual(sck_res["matches"][0]["kind"], "class")
+
+        cv_res = sourcekit_mcp.search_sdk_interface(
+            module_name="CoreVideo",
+            symbol_query="CVMetalTextureCacheCreate",
+            platform="macos",
+            max_results=5,
+        )
+        self.assertGreaterEqual(cv_res["count"], 1)
+        self.assertIn("CVMetalTextureCacheCreate", [m["name"] for m in cv_res["matches"]])
+
+        vt_res = sourcekit_mcp.search_sdk_interface(
+            module_name="VideoToolbox",
+            symbol_query="VTCompressionSessionCreate",
+            platform="macos",
+            max_results=5,
+        )
+        self.assertGreaterEqual(vt_res["count"], 1)
+        self.assertIn("VTCompressionSessionCreate", [m["name"] for m in vt_res["matches"]])
+
         # 2. Test multi-file SwiftPM target symbols, hover (with cross-file docstring), definition, references, and dual-SDK diagnostics
         with tempfile.TemporaryDirectory(dir="/tmp") as tmpdir:
             root = pathlib.Path(tmpdir)
