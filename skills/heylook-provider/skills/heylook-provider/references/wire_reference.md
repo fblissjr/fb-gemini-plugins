@@ -28,8 +28,8 @@ schema to confirm a bound.
   "repetition_penalty":      1.05,  // 0.1 .. 2.0
   "repetition_context_size": 64,    // >= 1
   "presence_penalty":        0.0,   // 0.0 .. 2.0
-  "loop_contrast":           0.0,   // 0.0 .. 2.0 (looped-transformer MLX models with loop_contrast)
-  "layer_contrast":          0.0,   // 0.0 .. 2.0 (non-looped MLX models with layer_contrast / DoLa; exact passthrough inside <think>)
+  "loop_contrast":           0.0,   // 0.0 .. 2.0 (looped-transformer MLX models; disables speculative drafting while active)
+  "layer_contrast":          0.0,   // 0.0 .. 2.0 (non-looped MLX DoLa; passthrough inside <think>, disables speculative drafting while active)
   "seed":                    12345,
 
   // ending
