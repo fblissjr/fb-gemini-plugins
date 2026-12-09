@@ -1,6 +1,6 @@
 {
   "name": "heylook-provider",
-  "version": "0.27.0",
+  "version": "0.27.1",
   "description": "Wire an application to heylook (heylookitsanllm) as a local inference, embedding, and audio provider: /v1/messages (incl. system_media images, user-turn video bursts/clips, and Anthropic tools/tool_choice), /v1/cache/warm, /v1/embeddings (MLX, gguf, and non-evicting CoreAI ANE), native /v1/audio/{transcriptions,speech,voices} (MLX + CoreAI ANE STT, streaming PCM16 TTS with simultaneous cloning, instruct, and continuous prosody steering), runtime capability discovery, opt-in x-api-key/Bearer access gate & always-on browser guards, system prompts vs presets vs cascade, prefix-scoped multimodal prompt caching, and deliberate differences from Anthropic's spec",
   "author": {
     "name": "fblissjr"

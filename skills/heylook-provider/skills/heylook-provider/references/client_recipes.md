@@ -15,7 +15,7 @@ and EXIF orientation, and `test_recipes.py` runs `apply_preset_to_request`,
 and URL-encoding assertions.
 The live-HTTP Python blocks and the TypeScript streaming client match the wire
 contract at the version in SKILL.md's frontmatter (schema-checked against
-`2.0.356`). The `sharp` recipe was not executed; its settings are
+`2.0.360`). The `sharp` recipe was not executed; its settings are
 transcribed from heylook's own frontend.
 
 That test extraction split is not bookkeeping. The Pillow recipe once shipped
@@ -1029,14 +1029,17 @@ def build_tts_speech_body(
     voice: str = "default",
     instruct: str | None = None,
     prosody: dict[str, float] | None = None,
+    prosody_end: dict[str, float] | None = None,
     response_format: str = "pcm",
     stream: bool = True,
 ) -> dict:
     """Build a strict POST /v1/audio/speech payload.
 
-    Omits `instruct` whenever any non-zero `prosody` axis is active so cached
-    text instruct does not fight opposing moods (whisper/stern/sigh); both
-    (voice, instruct) and (voice, null) remain hot in TalkerPrefixCache.
+    Omits `instruct` whenever any non-zero `prosody` or `prosody_end` axis is
+    active so cached text instruct does not fight opposing moods
+    (whisper/stern/sigh); both (voice, instruct) and (voice, null) remain hot
+    in TalkerPrefixCache. Pass `prosody_end={}` with active `prosody` to decay
+    smoothly back to neutral.
     """
     body: dict = {
         "model": model_id,
@@ -1046,9 +1049,16 @@ def build_tts_speech_body(
         "stream": stream,
     }
     active_prosody = {k: float(v) for k, v in (prosody or {}).items() if float(v) != 0.0}
+    active_end = (
+        {k: float(v) for k, v in prosody_end.items() if float(v) != 0.0}
+        if prosody_end is not None else None
+    )
+    has_prosody = bool(active_prosody or active_end)
     if active_prosody:
         body["prosody"] = active_prosody
-    elif instruct and instruct.strip():
+    if active_end is not None and has_prosody:
+        body["prosody_end"] = active_end
+    if not has_prosody and instruct and instruct.strip():
         body["instruct"] = instruct.strip()
     return body
 
@@ -1061,13 +1071,15 @@ def stream_tts_pcm(
     voice: str = "default",
     instruct: str | None = None,
     prosody: dict[str, float] | None = None,
+    prosody_end: dict[str, float] | None = None,
     api_key: str | None = None,
 ) -> Iterator[bytes]:
     """Stream containerless 24 kHz mono int16le PCM from POST /v1/audio/speech.
 
     Body is strict (extra='forbid'); omit instruct unless the row advertises
-    `tts_instruct`, and omit prosody unless it advertises `tts_prosody`.
-    Cancel mid-stream by closing the generator or calling
+    `tts_instruct`, and omit prosody/prosody_end unless it advertises
+    `tts_prosody`. Read `r.headers.get("X-Audio-Voice-Cache")` for cache hit
+    telemetry. Cancel mid-stream by closing the generator or calling
     DELETE /v1/requests/{request_id}.
     """
     key = (api_key or os.environ.get("HEYLOOK_API_KEY") or "").strip()
@@ -1080,6 +1092,7 @@ def stream_tts_pcm(
         voice=voice,
         instruct=instruct,
         prosody=prosody,
+        prosody_end=prosody_end,
         response_format="pcm",
         stream=True,
     )

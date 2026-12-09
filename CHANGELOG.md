@@ -4,6 +4,13 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.39.1] - 2026-12-09
+
+### Changed
+
+- **`heylook-provider` (`v0.27.0` $\rightarrow$ `v0.27.1`, verified against `heylookitsanllm 2.0.360`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/audio.md`](skills/heylook-provider/skills/heylook-provider/references/audio.md), [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md), [`references/client_recipes.md`](skills/heylook-provider/skills/heylook-provider/references/client_recipes.md), and [`tests/test_recipes.py`](skills/heylook-provider/tests/test_recipes.py) to cover `heylookitsanllm` `2.0.357`–`2.0.360`: `X-Audio-Voice-Cache` response header (`prefix_hit | prefix_miss | hit | miss | na`), intra-clause `prosody_end` trajectories (including `{}` decay-to-neutral and neutral-to-target ramps), and `heylook presets sync --bundled`.
+
 ## [0.39.0] - 2026-12-09
 
 ### Added

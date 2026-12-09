@@ -369,3 +369,8 @@ the range spans.
   `<think>...</think>` reasoning spans rather than passing through until
   visible answer tokens, and load-time `weight_patch` refused affine-quantized
   linear weights even with opt-in `allow_quantized = "true"`.
+- **Before 2.0.357** `heylook presets sync|import --bundled` (13 bundled
+  settings-only starter presets) did not exist.
+- **Before 2.0.358** `POST /v1/audio/speech` did not emit the
+  `X-Audio-Voice-Cache` response header (`prefix_hit | prefix_miss | hit | miss
+  | na`) and did not accept `prosody_end` for intra-clause prosody trajectories.

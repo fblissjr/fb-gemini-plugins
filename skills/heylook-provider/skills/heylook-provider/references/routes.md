@@ -165,8 +165,10 @@ so absent fields still fall to the server cascade. `PUT /v1/presets/{id}`
 patches only the top-level fields you send (omitting `system_media` preserves
 stored preset images; passing `[]` clears them), while a sent `params` object
 **replaces** the stored `params` map wholesale (it is not merged). Operators can
-declaratively sync presets from `.toml`/`.json`/`.md`/`.zip` files with
-composable `--insert-md` blocks via `heylook presets sync` (`2.0.343+`).
+declaratively sync presets from `.toml`/`.json`/`.md`/`.zip` files (or restore
+bundled settings-only starter presets via `--bundled`) with composable
+`--insert-md` blocks via `heylook presets sync` (`2.0.343+`; `--bundled` in
+`2.0.357+`).
 
 ## Model administration (admin)
 

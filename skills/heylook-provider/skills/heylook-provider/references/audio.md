@@ -102,6 +102,7 @@ and CoreAI ANE transcriptions (`409` / `499`).
   "stream": true,
   "instruct": "Warm, calm delivery.",
   "prosody": {"warm": 0.85},
+  "prosody_end": {"whisper": 0.9},
   "language": "English",
   "streaming_interval": 0.16
 }
@@ -110,10 +111,12 @@ and CoreAI ANE transcriptions (`409` / `499`).
 - **Streaming PCM16 vs. WAV**: `stream: true` (default) requires
   `response_format: "pcm"` (`422` with `"wav"`) and streams raw containerless
   signed 16-bit little-endian mono PCM (`Content-Type: audio/pcm`,
-  `X-Audio-Sample-Rate`, `X-Audio-Channels`, `X-Request-ID`,
-  `Cache-Control: no-store`, `X-Accel-Buffering: no`) with an eager 1-frame
-  chunk-1 emit (`~80 ms`) and a compiled 15-step residual code predictor. Set
-  `stream: false` for complete `audio/wav` or `audio/pcm` responses.
+  `X-Audio-Sample-Rate`, `X-Audio-Channels`, `X-Audio-Voice-Cache`,
+  `X-Request-ID`, `Cache-Control: no-store`, `X-Accel-Buffering: no`) with an
+  eager 1-frame chunk-1 emit (`~80 ms`) and a compiled 15-step residual code
+  predictor. Set `stream: false` for complete `audio/wav` or `audio/pcm`
+  responses (also carrying `X-Audio-Voice-Cache`: `"prefix_hit" |
+  "prefix_miss" | "hit" | "miss" | "na"`).
 - **Voices and cloning**:
   - Pass a built-in speaker (`engine.audio.builtin_voices`) or registered voice
     (`engine.audio.registered_voices`) in `voice` (or `"default"` / omit).
@@ -132,15 +135,19 @@ and CoreAI ANE transcriptions (`409` / `499`).
 - **Style (`instruct`), continuous `prosody` steering, and `TalkerPrefixCache`**:
   - `instruct` (1..512 chars): gated on `tts_instruct` (`422` when unsupported;
     required on `tts_model_type == "voice_design"`).
-  - `prosody` (`dict[str, float]`, `2.0.353+`): gated on `tts_prosody` /
-    `engine.audio.supports_prosody`. Accepts up to `limits.max_prosody_axes`
+  - `prosody` (`dict[str, float]`, `2.0.353+`) and optional `prosody_end`
+    (`dict[str, float]`, `2.0.358+`): gated on `tts_prosody` /
+    `engine.audio.supports_prosody`. Each accepts up to `limits.max_prosody_axes`
     (`16`) case-insensitive axis keys from `engine.audio.prosody_axes`, with
     strict finite numeric weights in `limits.prosody_weight_min..max`
     (`-2.0..2.0`; booleans, strings, NaN/Inf, unknown or duplicate keys, and
-    unsupported models answer `422`; `{}` or all-`0.0` weights normalize to a
-    neutral no-op). Steering applies post-prefix at Talker mid-layers so
-    per-clause mood shifts and multi-axis blends hit `TalkerPrefixCache` (96
-    entries) with zero prefix misses or code-predictor recompiles.
+    unsupported models answer `422`). `prosody_end` smoothly interpolates from
+    `prosody` (or neutral `{}` if `prosody` is omitted) to `prosody_end`
+    across the utterance (explicit `prosody_end: {}` decays back to neutral).
+    Steering applies post-prefix at Talker mid-layers so per-clause mood shifts,
+    multi-axis blends, and intra-clause trajectories hit `TalkerPrefixCache` (96
+    entries, `X-Audio-Voice-Cache: prefix_hit`) with zero prefix misses or
+    code-predictor recompiles.
   - **Omit `instruct` (or send `"instruct": null`) whenever `prosody` is
     active**: the server auto-damps `prosody` if stacked on a non-empty
     `instruct`, and a cheerful cached text `instruct` anchors voicing against

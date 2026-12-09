@@ -376,3 +376,14 @@ class TestAudioRecipes:
         steered = build("m-tts", "Shh", voice="serena", instruct="Cheerful tone", prosody={"whisper": 1.1, "warm": 0.0})
         assert "instruct" not in steered
         assert steered["prosody"] == {"whisper": 1.1}
+        assert "prosody_end" not in steered
+
+        # Trajectory: neutral -> urgent ramp and warm -> neutral decay
+        ramp = build("m-tts", "Now", voice="serena", instruct="Cheerful tone", prosody_end={"urgent": 0.85})
+        assert "instruct" not in ramp
+        assert "prosody" not in ramp
+        assert ramp["prosody_end"] == {"urgent": 0.85}
+
+        decay = build("m-tts", "Calm", voice="serena", prosody={"warm": 0.75}, prosody_end={})
+        assert decay["prosody"] == {"warm": 0.75}
+        assert decay["prosody_end"] == {}
