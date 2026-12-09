@@ -2,7 +2,7 @@
 name: heylook-provider
 description: Wire an application to heylook (heylookitsanllm), a local multimodal LLM, embedding, and audio server on Apple Silicon serving MLX, gguf, and Apple Neural Engine (CoreAI/CoreML) speech and embedding models over an Anthropic Messages-conformant /v1/messages endpoint plus /v1/cache/warm, /v1/embeddings, and /v1/audio/*. Use when adding heylook as a provider alongside Gemini, OpenAI or Anthropic, choosing between direct /v1/messages, presets and the conversation store, wiring Anthropic tools/tool_choice, sending system-prompt images or user-turn video bursts/clips, tuning system prompts, sampler cascades, prefix-scoped multimodal caching or /v1/cache/warm, configuring x-api-key or Bearer auth, debugging 400/401/403/404/409/422/429/503 errors, parsing SSE streams, cancelling requests or ending thinking early, computing multimodal embeddings (MLX, gguf, or non-evicting CoreAI ANE), running native STT (MLX or ANE) or streaming PCM16 TTS with cloned voices, instruct, and continuous prosody steering, or porting off the removed OpenAI route. Covers install-local model discovery, capability gating, Anthropic SDK vs raw HTTP tradeoffs, and patch-aligned client-side image resize. Not for hosted Gemini APIs or working inside heylook itself.
 metadata:
-  verified_against: "heylookitsanllm 2.0.360"
+  verified_against: "heylookitsanllm 2.0.363"
 ---
 
 # heylook as an inference provider
@@ -135,8 +135,8 @@ Both engines reuse KV prefixes automatically across turns and requests (MLX via 
 | `references/wire_reference.md` | Every `/v1/messages` field, block, cascade, caching, stream event, error, Access gate, and `/v1/models` `engine` row | Writing or debugging a request |
 | `references/older_servers.md` | Version boundaries by topic | Target server predates `metadata.verified_against` |
 | `references/openai_wire.md` | Porting off removed `/v1/chat/completions` | Migrating an OpenAI-SDK client |
-| `references/embeddings.md` | `POST /v1/embeddings`: multimodal inputs, `limits`, `video_windows` (`"fps"` default vs `"content"`) | Computing embeddings |
-| `references/audio.md` | `/v1/audio/transcriptions` (MLX + CoreAI/CoreML ANE), streaming PCM16 `/v1/audio/speech`, `/v1/audio/voices` | Wiring STT, streaming TTS, or named voices |
+| `references/embeddings.md` | `POST /v1/embeddings`: multimodal inputs, `limits`, `video_windows` (`"fps"` default vs `"content"`, overlapping `stride` on MLX + ANE) | Computing embeddings |
+| `references/audio.md` | `/v1/audio/transcriptions` (MLX + CoreAI ANE + `acoustics`), streaming PCM16 `/v1/audio/speech`, `/v1/audio/voices` | Wiring STT, streaming TTS, or named voices |
 | `references/routes.md` | Surface comparison matrix, `/health` & `/login`, conversation store, presets, and admin routes | Using presets, conversation store, or admin endpoints |
 | `references/gemini_migration.md` | Field mapping and structural mismatches vs Gemini `generateContent` | Adding heylook beside Gemini |
 | `references/client_recipes.md` | Auth-ready streaming clients, Anthropic SDK setup, preset expansion, embeddings batching, image resize | Writing client code |

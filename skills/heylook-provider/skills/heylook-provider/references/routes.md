@@ -40,7 +40,7 @@ tables below cover every operation it lists.
 | `DELETE /v1/requests/{request_id}` | Cancel by `X-Request-ID` across `/v1/messages`, `/v1/cache/warm`, `/v1/embeddings` (incl. `coreai-ane`), and `/v1/audio/*` |
 | `POST /v1/requests/{request_id}/reasoning-end` | Close the open thinking block early, by `X-Request-ID` (`wire_reference.md`) |
 | `POST /v1/embeddings` | One vector per input item across MLX, gguf, and non-evicting `coreai-ane` (`embeddings.md`) |
-| `POST /v1/audio/transcriptions` | Multipart WAV STT on an isolated MLX or CoreAI/CoreML ANE worker (`audio.md`) |
+| `POST /v1/audio/transcriptions` | Multipart WAV STT on an isolated MLX or CoreAI/CoreML ANE worker with concurrent stateless `acoustics` (`audio.md`) |
 | `POST /v1/audio/speech` | Streaming containerless PCM16 or WAV TTS with optional `instruct` and continuous `prosody` steering (`audio.md`) |
 | `POST /v1/audio/voices`, `DELETE /v1/audio/voices/{model}/{name}` | Register or delete a server-side named TTS voice with atomic 3-cache eviction and built-in name guard (`audio.md`) |
 
@@ -164,11 +164,11 @@ unrenamed, `enable_thinking` is a 422 there. The server never applies a preset t
 so absent fields still fall to the server cascade. `PUT /v1/presets/{id}`
 patches only the top-level fields you send (omitting `system_media` preserves
 stored preset images; passing `[]` clears them), while a sent `params` object
-**replaces** the stored `params` map wholesale (it is not merged). Operators can
-declaratively sync presets from `.toml`/`.json`/`.md`/`.zip` files (or restore
-bundled settings-only starter presets via `--bundled`) with composable
-`--insert-md` blocks via `heylook presets sync` (`2.0.343+`; `--bundled` in
-`2.0.357+`).
+**replaces** the stored `params` map wholesale (it is not merged). Operators can declaratively sync presets (including `system_media`) from
+`.toml`/`.json`/`.md`/`.zip` files (or restore bundled settings-only starter
+presets via `--bundled`) with composable `--insert-md` blocks via `heylook
+presets sync` (`2.0.343+`; `--bundled` in `2.0.357+`; `system_media` +
+`--sync-params` vs `--reset-params` in `2.0.362+`).
 
 ## Model administration (admin)
 

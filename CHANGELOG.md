@@ -4,6 +4,16 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.40.1] - 2026-12-09
+
+### Changed
+
+- **`heylook-provider` (`v0.27.1` $\rightarrow$ `v0.27.2`, verified against `heylookitsanllm 2.0.363`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/audio.md`](skills/heylook-provider/skills/heylook-provider/references/audio.md), [`references/embeddings.md`](skills/heylook-provider/skills/heylook-provider/references/embeddings.md), [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md), [`references/client_recipes.md`](skills/heylook-provider/skills/heylook-provider/references/client_recipes.md), and [`tests/test_probe.py`](skills/heylook-provider/tests/test_probe.py) to cover `heylookitsanllm` `2.0.362`–`2.0.363`:
+    - Stateless physical `acoustics` object on `POST /v1/audio/transcriptions` (`rms_db`, `peak_db`, `voiced_s`, `voiced_ratio`, `pause_ratio`, `f0_median_hz`, `f0_iqr_st`, `hf_lf_db`, `words_per_sec`, with `null` pitch/spectral balance on silence or unvoiced speech) across both `mlx-audio` and `coreai-ane` STT.
+    - Overlapping `windows.stride` (`> 0`, non-boolean, stopping without a redundant tail once reaching clip end, `len(windows) <= 256` -> `400` above cap) and `engine.embedding.video_windows.{supports_stride, max_windows}` parity across both MLX and CoreAI ANE `EmbeddingGemma 2` bundles (fixing the prior stale ANE no-video note).
+    - `heylook presets sync` `system_media` forwarding and `--sync-params` vs `--reset-params` semantics (`2.0.362`).
+
 ## [0.40.0] - 2026-12-09
 
 ### Added

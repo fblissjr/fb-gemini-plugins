@@ -922,9 +922,12 @@ def embed_items(
     return results
 ```
 
-For long videos on MLX (`engine.embedding.video_windows` non-null), attach
-`"windows": {}` (defaults to `"fps"` sampling) on a standalone video item, or
-pass `"windows": {"sampling": "content"}` when brief sub-second moments matter.
+For long videos on MLX or CoreAI ANE (`engine.embedding.video_windows`
+non-null), attach `"windows": {}` (defaults to `"fps"` sampling, non-overlapping
+`stride == seconds`) on a standalone video item, pass `"stride"` (e.g.
+`{"seconds": 32, "stride": 16, "sampling": "content"}`) for overlapping sliding
+windows up to `video_windows.max_windows` (`256`), and check
+`video_windows.max_seconds` (clamped to the compiled text bucket on CoreAI ANE).
 
 ## Python: native audio (STT + streaming PCM16 TTS)
 
@@ -965,7 +968,11 @@ def transcribe_wav(
     language: str | None = None,
     api_key: str | None = None,
 ) -> dict:
-    """POST /v1/audio/transcriptions with a valid RIFF/WAVE payload."""
+    """POST /v1/audio/transcriptions with a valid RIFF/WAVE payload.
+
+    Returns {text, language, duration_s, performance, acoustics} on 2.0.363+
+    (null-check acoustics on older servers and f0_*/hf_lf_db on silence/whispers).
+    """
     key = (api_key or os.environ.get("HEYLOOK_API_KEY") or "").strip()
     headers = {"X-Request-ID": str(uuid.uuid4())}
     if key:

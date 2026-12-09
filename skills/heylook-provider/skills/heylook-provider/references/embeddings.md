@@ -29,7 +29,7 @@ modalities it takes, with **no `chat`**. So:
 | `prompts` | Prompt name to prefix, from the checkpoint's sentence-transformers config |
 | `normalization` | `l2` |
 | `video_audio` | `separate_audio_block`: a video embeds frames only |
-| `video_windows` | MLX video models (`null` on gguf and single-image ANE bundles without video): `{max_seconds, sampling, default_sampling}` for windowed video embeddings |
+| `video_windows` | MLX and CoreAI ANE video models (`null` on gguf or models without video): `{max_seconds, sampling, default_sampling, supports_stride, max_windows}` for windowed video embeddings (`max_seconds` clamped to compiled text bucket on `coreai-ane`) |
 | `limits` | `{items, blocks_per_item, text_chars, media_bytes: {image, audio, video}, request_media_bytes}`, built from the schema the server enforces; read caps here rather than copying them |
 | `load_profile` | gguf only: the context and batch it loads with |
 
@@ -46,8 +46,8 @@ Pick prompt names, widths, and limits from this object, never from an example.
      "content": [{"type": "text", "text": "a dog on a beach"}]},
     {"content": [{"type": "image", "source": {"type": "base64",
       "media_type": "image/jpeg", "data": "<base64, no data: prefix>"}}]},
-    {"content": [{"type": "video", "windows": {}, "source": {"type": "url",
-      "media_type": "video/mp4", "url": "https://example.org/clip.mp4"}}]}
+    {"content": [{"type": "video", "windows": {"seconds": 32, "stride": 16, "sampling": "fps"},
+      "source": {"type": "url", "media_type": "video/mp4", "url": "https://example.org/clip.mp4"}}]}
   ]
 }
 ```
@@ -58,14 +58,22 @@ Pick prompt names, widths, and limits from this object, never from an example.
 - Blocks are `text`, or `image` / `audio` / `video` with a nested `source`
   (`base64` with `data`, or `url` with an http(s) `url`). A video's
   soundtrack needs its own `audio` block.
-- **Windowed video embeddings (MLX only; check `engine.embedding.video_windows`; gguf answers 400):**
-  To search inside a long video, add `"windows": {}` (or `{"seconds": N, "sampling": "fps" | "content"}`)
-  to its video block. `seconds` omitted defaults to `video_windows.max_seconds` (32 s on
-  EmbeddingGemma 2); passing `seconds > video_windows.max_seconds` is a 400. `sampling` defaults to
-  `"fps"` (frames at the model's own rate; `video_windows.default_sampling`); pass `"content"` to decode
-  4 fps candidates and keep evenly spaced anchors plus the frames least like them within the window's
-  duration-scaled frame budget, catching brief moments a fixed 1 fps grid steps over. A windowed item
-  must hold **only** that video block (422 otherwise); `windows` on a non-video block is a 422.
+- **Windowed video embeddings (MLX and CoreAI ANE; check `engine.embedding.video_windows`; gguf answers 400):**
+  To search inside a long video, add `"windows": {}` (or
+  `{"seconds": N, "stride": S, "sampling": "fps" | "content"}`) to its video
+  block. `seconds` omitted defaults to `video_windows.max_seconds` (32 s on MLX
+  EmbeddingGemma 2; clamped to the compiled text bucket on CoreAI ANE, e.g.
+  6.0 s at 1024 tokens or 3.0 s at 512 tokens); passing `seconds >
+  video_windows.max_seconds` is a `400`. `stride` (`2.0.363+`, strict finite
+  number `> 0`, non-boolean; `<= 0` or bool is a `422`) defaults to `seconds`
+  (non-overlapping) and advances sliding windows without emitting a redundant
+  truncated tail once a window reaches the clip end (`hi >= duration - 1e-6`).
+  Exceeding `video_windows.max_windows` (`256`) answers `400`. `sampling`
+  defaults to `"fps"` (`video_windows.default_sampling`); pass `"content"` to
+  decode 4 fps candidates and keep evenly spaced anchors plus the frames least
+  like them within the window's duration-scaled frame budget, catching brief
+  moments a fixed 1 fps grid steps over. A windowed item must hold **only**
+  that video block (`422` otherwise); `windows` on a non-video block is a `422`.
 - Omit `prompt_name` for no prefix; a named one is applied once, before the
   content.
 - **The body is strict.** Any field beyond `model`, `input` and `dimensions`
@@ -92,9 +100,9 @@ interchangeable. The server stores neither inputs nor vectors.
 | 401 | Server-wide access gate is enabled and `x-api-key` / `Authorization: Bearer` / session cookie is missing or invalid (`error.code = "auth_required"`) |
 | 403 | Unknown `Host` header (`allowed_hosts` fix in `detail`), or cross-origin / `same-site` `POST` (`error.code = "csrf_rejected"`) |
 | 404 | Unknown model id (the generation route says 400 for this) |
-| 400 | A chat model sent here (`Model does not support embeddings`); a modality, width, prompt name or `windows` (on gguf, or `seconds > max_seconds`) the model does not offer; undecodable media; input over the context |
+| 400 | A chat model sent here (`Model does not support embeddings`); a modality, width, prompt name or `windows` (on gguf, `seconds > max_seconds`, or window count exceeding `max_windows` = 256) the model does not offer; undecodable media; input over the context |
 | 409 | Cancelled cooperatively |
-| 422 | Schema violation, including any extra field, `windows` on a non-video block, or a windowed video item with other blocks |
+| 422 | Schema violation, including any extra field, non-positive/boolean `windows.seconds` or `windows.stride`, `windows` on a non-video block, or a windowed video item with other blocks |
 | 503 | Queue full (`error.code = "model_overloaded"` + `Retry-After`), or key file misconfigured (`error.code = "auth_misconfigured"`, do not retry) |
 | 500 | Backend failure |
 
@@ -126,9 +134,11 @@ in total.
     evicts the resident chat model (see `pick_ane_embedding_model` in
     `client_recipes.md`).
   - **Capabilities & cancellation**: `coreai-ane` `EmbeddingGemma 2` bundles
-    embed `text`, single `image`, and `audio` (depending on compiled `.mlmodelc`
-    towers on disk; **not** multi-frame video clips). `DELETE /v1/requests/{id}`
-    forwards cancellation to the worker (`499` -> HTTP `409`).
+    embed `text`, `image`, `video` (including sliding `video_windows` with
+    `stride` and `max_windows: 256` on `2.0.363+`, clamped to the compiled ANE
+    text bucket's `max_seconds`), and `audio` depending on compiled `.mlmodelc`
+    towers on disk. `DELETE /v1/requests/{id}` forwards cancellation to the
+    worker (`499` -> HTTP `409`).
   - **Keep embedding spaces separated by runtime**: FP16 CoreML ANE towers
     (e.g. 140-token compact vision bucket) and BF16 MLX/CUDA towers (280-token
     vision bucket) produce distinct cosine baselines. Key stored vectors and

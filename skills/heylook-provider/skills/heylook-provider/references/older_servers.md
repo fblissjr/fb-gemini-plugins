@@ -374,3 +374,12 @@ the range spans.
 - **Before 2.0.358** `POST /v1/audio/speech` did not emit the
   `X-Audio-Voice-Cache` response header (`prefix_hit | prefix_miss | hit | miss
   | na`) and did not accept `prosody_end` for intra-clause prosody trajectories.
+- **Before 2.0.362** `heylook presets sync` did not forward `system_media`
+  through the CLI store or differentiate `--sync-params` (preserving stored
+  params on raw `.md` prompt files) from `--reset-params`.
+- **Before 2.0.363** `POST /v1/audio/transcriptions` did not return the
+  stateless `acoustics` object (`rms_db`, `peak_db`, `voiced_s`,
+  `voiced_ratio`, `pause_ratio`, `f0_median_hz`, `f0_iqr_st`, `hf_lf_db`,
+  `words_per_sec`), and `POST /v1/embeddings` `VideoWindows` did not accept
+  overlapping `stride` or advertise `supports_stride` / `max_windows` (`256`)
+  across MLX and CoreAI ANE.

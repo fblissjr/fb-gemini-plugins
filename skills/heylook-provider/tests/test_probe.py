@@ -733,17 +733,23 @@ class TestEngineColumns:
         ane_emb_row = {
             "id": "embeddinggemma-2-ane",
             "provider": "mlx",
-            "capabilities": ["embedding", "text", "image", "audio"],
+            "capabilities": ["embedding", "text", "image", "video", "audio"],
             "engine": {
                 "runtime": fact("coreai-ane"),
-                "context": {"length": fact(2048), "running": fact(None)},
+                "context": {"length": fact(1024), "running": fact(None)},
                 "embedding": {
                     "compute": "ane",
-                    "modalities": ["text", "image", "audio"],
+                    "modalities": ["text", "image", "video", "audio"],
                     "dimensions": [128, 256, 512, 768],
                     "native_dimensions": 768,
-                    "max_input_tokens": 2048,
-                    "video_windows": None,
+                    "max_input_tokens": 1024,
+                    "video_windows": {
+                        "max_seconds": 6.0,
+                        "sampling": ["fps", "content"],
+                        "default_sampling": "fps",
+                        "supports_stride": True,
+                        "max_windows": 256,
+                    },
                     "limits": {"items": 16, "request_media_bytes": 268435456},
                 },
             },
@@ -782,8 +788,12 @@ class TestEngineColumns:
             assert run(base, "--need", "system_media", "--need", "video", "--json") == 0
             assert json.loads(capsys.readouterr().out)["matched"] == ["Qwen4-35B-A3B-MLX-8bit"]
 
-            assert run(base, "--need", "embedding", "--need", "image", "--json") == 0
-            assert json.loads(capsys.readouterr().out)["matched"] == ["embeddinggemma-2-ane"]
+            assert run(base, "--need", "embedding", "--need", "video", "--json") == 0
+            emb_payload = json.loads(capsys.readouterr().out)
+            assert emb_payload["matched"] == ["embeddinggemma-2-ane"]
+            ane_vw = next(m for m in emb_payload["models"] if m["id"] == "embeddinggemma-2-ane")["engine"]["embedding"]["video_windows"]
+            assert ane_vw["supports_stride"] is True
+            assert ane_vw["max_windows"] == 256
 
             assert run(base, "--need", "voice_cloning", "--need", "tts_prosody", "--json") == 0
             assert json.loads(capsys.readouterr().out)["matched"] == ["Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16"]

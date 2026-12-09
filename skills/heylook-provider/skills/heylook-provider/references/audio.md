@@ -82,9 +82,37 @@ Response (`200 OK`, `application/json`, echoing `X-Request-ID`):
     "latency_ms": 180.0,
     "rtf": 0.084,
     "model": "<stt-model-id>"
+  },
+  "acoustics": {
+    "rms_db": -22.4,
+    "peak_db": -4.1,
+    "voiced_s": 1.62,
+    "voiced_ratio": 0.76,
+    "pause_ratio": 0.24,
+    "f0_median_hz": 178.5,
+    "f0_iqr_st": 3.2,
+    "hf_lf_db": -9.8,
+    "words_per_sec": 3.09
   }
 }
 ```
+
+- **Stateless physical `acoustics` (`2.0.363+`, both `mlx-audio` and `coreai-ane`)**:
+  extracted concurrently with STT transcription directly from the uploaded WAV
+  (zero session or speaker state; callers maintain any per-speaker rolling
+  baseline themselves):
+  - `rms_db` / `peak_db`: full-clip level in dBFS (floor `-100.0`).
+  - `voiced_s` / `voiced_ratio`: harmonic voiced speech duration and share of
+    active speech frames.
+  - `pause_ratio`: share of frames below the adaptive speech-activity floor
+    (`1.0` on silence).
+  - `f0_median_hz` / `f0_iqr_st`: median fundamental pitch (Hz, `70..450 Hz`)
+    and interquartile spread (semitones) across voiced frames — `null` on
+    silence or unvoiced speech (e.g. pure whispers).
+  - `hf_lf_db`: spectral balance `10*log10(P[2..6 kHz] / P[0.1..1 kHz])` across
+    active frames — `null` on silence or sample rates below ~4.2 kHz.
+  - `words_per_sec`: transcript words divided by active speech duration (`0.0`
+    when transcript is empty).
 
 Send a fresh `X-Request-ID`; `DELETE /v1/requests/{id}` cancels in-flight MLX
 and CoreAI ANE transcriptions (`409` / `499`).
