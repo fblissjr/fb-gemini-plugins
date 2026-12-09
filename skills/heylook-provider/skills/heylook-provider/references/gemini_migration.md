@@ -9,13 +9,13 @@ second backend.
 | Gemini | heylook `/v1/messages` |
 |---|---|
 | `x-goog-api-key` | `x-api-key` or `Authorization: Bearer` (required when the server's access gate is on; ignored when unset) |
-| `systemInstruction.parts[].text` | `system` (top-level string) |
+| `systemInstruction.parts[].text` (and inline reference images) | `system` (top-level string, or `[TextBlock \| ImageBlock]` list on models with `"system_media"`) |
 | `contents[]` | `messages[]` |
 | `contents[].role: "user"` | `role: "user"` |
 | `contents[].role: "model"` | `role: "assistant"` |
 | `parts[].text` | `{ "type": "text", "text": ... }` |
-| `parts[].inlineData { mimeType, data }` | `{ "type": "image", "source": { "type": "base64", "media_type": ..., "data": ... } }` |
-| `parts[].fileData { fileUri }` | `{ "type": "image", "source": { "type": "url", "url": ... } }` |
+| `parts[].inlineData { mimeType, data }` | `{ "type": "image", "source": { "type": "base64", "media_type": ..., "data": ... } }` (or `type: "video"` on `"video"` MLX models) |
+| `parts[].fileData { fileUri }` | `{ "type": "image", "source": { "type": "url", "url": ... } }` (or `type: "video"` with `frames` / `base64` / `url`) |
 | `generationConfig.maxOutputTokens` | `max_tokens` |
 | `generationConfig.temperature` | `temperature` |
 | `generationConfig.topP` / `topK` | `top_p` / `top_k` |
@@ -86,14 +86,18 @@ MLX and a gguf model also evicts the other family.
 heylook answers 503 with `Retry-After` because it serialises generation for
 a single user. Treat it as a queue, not a quota — retry rather than degrade.
 
-**Prefix caching is automatic, not handle-based.** Gemini offers an explicit
-`cachedContents` resource that you create and reference by name. heylook caches
-KV prefixes automatically in memory across requests (`b1_runner` CoW prefix
-cache on MLX; slot cache + `-cram` on gguf). Keep shared instructions in
-top-level `system`, place static context before variable queries in `user_only`
-prompts, replay prior assistant `thinking` blocks in `messages`, and attach
-multi-image sets in one turn (adding an image later invalidates the whole-list
-media hash, `new_image_set`).
+**Prefix caching is automatic, with an optional warm route.** Gemini offers an
+explicit `cachedContents` resource that you create and reference by name.
+heylook caches KV prefixes automatically in memory across requests (`b1_runner`
+prefix-scoped CoW prefix cache + per-image/video `VisionFeatureCache` on MLX;
+slot cache + `-cram` on gguf). Keep shared instructions and pinned reference
+images in top-level `system` (on `"system_media"` models), place static context
+before variable queries in `user_only` prompts, replay prior assistant
+`thinking` blocks in `messages`, and optionally pre-warm prefixes off the
+critical path with `POST /v1/cache/warm` (`messages: []` or
+`open_final_user_turn: true`). Adding or swapping a later user image/video
+reuses earlier prefixes and cached ViT features on `b1_runner` (non-`b1_runner`
+fallbacks still invalidate on `new_image_set`).
 
 ## Provider-abstraction seams this implies
 
@@ -121,6 +125,9 @@ they exist against hosted providers too, just less often.
 Gemini accepts large `inlineData` and does its own downscaling.
 `/v1/messages` does not resize at all, so a payload that was fine for Gemini
 arrives at a local vision tower at full resolution and is paid for in vision
-tokens and prefill. Resize in the shared path before the provider split.
-`/v1/models/{id}/image-plan` reports what a size costs the loaded model and
-the size its engine resizes to. Recipes are in `client_recipes.md`.
+tokens and prefill. Resize in the shared path before the provider split (and
+when `engine.vision.patch_align_px` is available, snap dimensions to the patch
+grid to hit MLX's zero-resample fast path). `/v1/models/{id}/image-plan`
+reports what a size costs the loaded model, the size its engine resizes to, and
+(with optional `max_tokens`) patch-aligned `recommended` dimensions. Recipes
+are in `client_recipes.md`.

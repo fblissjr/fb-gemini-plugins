@@ -22,7 +22,12 @@ embedding models) and **never** list `chat` in `capabilities`:
 
 - **STT selector**: filter on `stt` (`probe.py --need stt`).
 - **TTS selector**: filter on `tts` (`probe.py --need tts`), plus optional
-  `tts_streaming`, `voice_cloning`, and `tts_instruct`.
+  `tts_streaming`, `voice_cloning`, `tts_instruct`, and `tts_prosody`. On
+  `2.0.351+`, `Qwen3-TTS` `CustomVoice` 1.7B checkpoints with a bundled,
+  sidecar (`<model_dir>/speaker_encoder/`), or sibling `Base` speaker encoder
+  advertise **all** of `voice_cloning`, `tts_instruct`, and (with a
+  `prosody_axes/` pack) `tts_prosody`, unifying built-in and cloned voices on
+  one resident model with zero `Base <-> CustomVoice` reloads.
 - **Two STT runtimes**:
   - `engine.runtime.value == "mlx-audio"` (`AudioRouter`): isolated Python
     worker running `mlx-audio` (`parakeet`, `nemotron_asr`, `cohere_asr` /
@@ -45,9 +50,15 @@ embedding models) and **never** list `chat` in `capabilities`:
 | `supported_formats` | `["wav"]` (STT) or `["pcm", "wav"]` (TTS) |
 | `supports_streaming_pcm` | Whether `stream: true` + `response_format: "pcm"` is supported |
 | `supports_ref_audio` | Whether inline `ref_audio` cloning and `/v1/audio/voices` uploads are supported |
-| `supports_instruct` | Whether `instruct` vocal style cues are honoured (required on `voice_design`) |
-| `voices` | Deterministic list of registered server-side voices + built-in checkpoint speakers |
-| `limits` | Enforced caps: `max_audio_bytes` (STT: 32 MiB); `max_input_chars` (8192), `max_ref_audio_bytes` (16 MiB), `max_ref_text_chars` (2048), `max_instruct_chars` (512), `streaming_interval_min_s` (`0.08`), `streaming_interval_max_s` (`2.0`) |
+| `speaker_encoder_source` | Present when a `CustomVoice` checkpoint grafts a speaker encoder (`"bundled"`, `"sidecar"`, or `"sibling_base"`) |
+| `supports_instruct` | Whether `instruct` vocal style cues are honoured (required on `voice_design`; `false` on `Base` and `0.6B`) |
+| `supports_prosody` | Whether post-prefix mid-layer `prosody` axis steering is supported (`"tts_prosody"` capability) |
+| `prosody_source` | `"sidecar"` (`<model_dir>/prosody_axes/`) or `"sibling"` when `supports_prosody` is true |
+| `prosody_axes` | Offered continuous axis names (e.g. `["warm", "whisper", "energetic", "urgent", "amused", "tender", "sigh", "stern"]`; `[]` when unsupported) |
+| `voices` | Merged deterministic list `[...builtin_voices, ...registered_voices]` (`voices[0]` stays the first built-in speaker when built-ins exist) |
+| `builtin_voices` | Checkpoint's native built-in speakers (`[]` on `Base`/`VoiceDesign`); use this for built-in speaker dropdowns |
+| `registered_voices` | Server-side cloned voices from `<model_dir>/voices/*.wav`; use this when managing `/v1/audio/voices` |
+| `limits` | Enforced caps: `max_audio_bytes` (STT: 32 MiB); `max_input_chars` (8192), `max_ref_audio_bytes` (16 MiB), `max_ref_text_chars` (2048), `max_instruct_chars` (512), `max_prosody_axes` (`16`), `prosody_weight_min` (`-2.0`), `prosody_weight_max` (`2.0`), `streaming_interval_min_s` (`0.08`), `streaming_interval_max_s` (`2.0`) |
 
 Preload and warm any STT or TTS model without touching the LLM LRU via
 `POST /v1/models/{id}/load?warm=true`.
@@ -90,6 +101,7 @@ and CoreAI ANE transcriptions (`409` / `499`).
   "response_format": "pcm",
   "stream": true,
   "instruct": "Warm, calm delivery.",
+  "prosody": {"warm": 0.85},
   "language": "English",
   "streaming_interval": 0.16
 }
@@ -99,20 +111,42 @@ and CoreAI ANE transcriptions (`409` / `499`).
   `response_format: "pcm"` (`422` with `"wav"`) and streams raw containerless
   signed 16-bit little-endian mono PCM (`Content-Type: audio/pcm`,
   `X-Audio-Sample-Rate`, `X-Audio-Channels`, `X-Request-ID`,
-  `Cache-Control: no-store`, `X-Accel-Buffering: no`). Set `stream: false` for
-  complete `audio/wav` or `audio/pcm` responses.
+  `Cache-Control: no-store`, `X-Accel-Buffering: no`) with an eager 1-frame
+  chunk-1 emit (`~80 ms`) and a compiled 15-step residual code predictor. Set
+  `stream: false` for complete `audio/wav` or `audio/pcm` responses.
 - **Voices and cloning**:
-  - Pass a built-in speaker or registered voice from `engine.audio.voices` in
-    `voice` (or `"default"` / omit).
+  - Pass a built-in speaker (`engine.audio.builtin_voices`) or registered voice
+    (`engine.audio.registered_voices`) in `voice` (or `"default"` / omit).
+    Read `builtin_voices` for built-in speaker menus so registered clones never
+    pollute default speaker pickers.
   - Or pass inline `ref_audio` (`{"type": "base64", "media_type": "audio/wav",
     "data": "..."}` or `{"type": "url", "url": "https://..."}`, up to 16 MiB)
     plus optional `ref_text` on `voice_cloning` models. **Never send local
     server filesystem paths** (`422`).
   - Do not combine an explicit non-default `voice` with `ref_audio` (`422`),
     and do not send `ref_text` without `ref_audio` (`422`).
-- **Style and sampling knobs**:
+  - On donor-backed `CustomVoice` checkpoints (`2.0.351+`), cloned voices run
+    consistently through shell-normalized `x_vector_only` conditioning so a
+    cloned voice can be steered with `instruct` and/or `prosody` without
+    reloading a separate `Base` model.
+- **Style (`instruct`), continuous `prosody` steering, and `TalkerPrefixCache`**:
   - `instruct` (1..512 chars): gated on `tts_instruct` (`422` when unsupported;
     required on `tts_model_type == "voice_design"`).
+  - `prosody` (`dict[str, float]`, `2.0.353+`): gated on `tts_prosody` /
+    `engine.audio.supports_prosody`. Accepts up to `limits.max_prosody_axes`
+    (`16`) case-insensitive axis keys from `engine.audio.prosody_axes`, with
+    strict finite numeric weights in `limits.prosody_weight_min..max`
+    (`-2.0..2.0`; booleans, strings, NaN/Inf, unknown or duplicate keys, and
+    unsupported models answer `422`; `{}` or all-`0.0` weights normalize to a
+    neutral no-op). Steering applies post-prefix at Talker mid-layers so
+    per-clause mood shifts and multi-axis blends hit `TalkerPrefixCache` (96
+    entries) with zero prefix misses or code-predictor recompiles.
+  - **Omit `instruct` (or send `"instruct": null`) whenever `prosody` is
+    active**: the server auto-damps `prosody` if stacked on a non-empty
+    `instruct`, and a cheerful cached text `instruct` anchors voicing against
+    opposing moods (`whisper`, `stern`, `sigh`). Because `TalkerPrefixCache`
+    holds 96 entries, both `(voice, base_instruct)` for neutral speech and
+    `(voice, null)` for prosody-steered turns stay hot simultaneously.
   - Optional bounded knobs: `language`, `temperature` (`0.05..2.0`), `top_p`
     (`0.05..1.0`), `repetition_penalty` (`1.0..3.0`), `streaming_interval`
     (`0.08..2.0` s; default `0.16` s).
@@ -121,19 +155,23 @@ and CoreAI ANE transcriptions (`409` / `499`).
 
 ## Named voice registry: `/v1/audio/voices`
 
-Upload a reference WAV once on a `voice_cloning` model so per-clause
+Upload a reference WAV once on any `voice_cloning` (`supports_ref_audio: true`)
+model — including donor-backed `CustomVoice` checkpoints — so per-clause
 `/v1/audio/speech` calls reference `voice: "<name>"` with zero per-request
 base64 upload:
 
 - `POST /v1/audio/voices` (`multipart/form-data`): `model`, `name` matching
-  `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$` (no `..`), `file` (valid RIFF/WAVE up to
-  16 MiB), optional `ref_text` (<=2048 chars), `overwrite` (default `true`).
-  Returns `201` (created) or `200` (overwritten) with
-  `{model, name, bytes, duration_s, sample_rate, has_ref_text, sha256}`, and
-  immediately invalidates cached voice tensors in the worker. Returns `409`
-  when `overwrite=false` and the voice already exists.
-- `DELETE /v1/audio/voices/{model}/{name}` deletes the voice and evicts its
-  cached tensors (`{deleted: true, model, name}`; `404` if missing).
+  `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$` (no `..`, and **cannot collide
+  case-insensitively with `engine.audio.builtin_voices`** — `422`), `file`
+  (valid RIFF/WAVE up to 16 MiB), optional `ref_text` (<=2048 chars),
+  `overwrite` (default `true`). Returns `201` (created) or `200` (overwritten)
+  with `{model, name, bytes, duration_s, sample_rate, has_ref_text, sha256}`,
+  and atomically evicts `PreparedVoiceCache`, `SpeakerEmbedCache`, and
+  `TalkerPrefixCache` entries in the worker. Returns `409` when
+  `overwrite=false` and the voice already exists.
+- `DELETE /v1/audio/voices/{model}/{name}` deletes the registered voice and
+  evicts all three worker caches (`{deleted: true, model, name}`; `404` if
+  missing; `422` if `name` matches a built-in speaker).
 
 ## Errors
 
@@ -144,7 +182,7 @@ base64 upload:
 | 403 | Unknown `Host` header, or cross-origin / `same-site` `POST` / `DELETE` (`csrf_rejected`) |
 | 404 | Unknown model id or unknown voice name on `DELETE` |
 | 409 | Cancelled request, or `overwrite=false` on an existing voice |
-| 422 | Extra field on `/speech`, non-WAV or oversized upload, `stream=true` with `wav`, unsupported `ref_audio` / `instruct` / `stream`, local path in `ref_audio`, unknown `voice`, or invalid voice slug |
+| 422 | Extra field on `/speech`, non-WAV or oversized upload, `stream=true` with `wav`, unsupported `ref_audio` / `instruct` / `prosody` / `stream`, unknown/duplicate/out-of-range `prosody` weight, local path in `ref_audio`, unknown `voice`, built-in speaker name collision on `/voices`, or invalid voice slug |
 | 499 | Cancelled in-flight CoreAI ANE transcription |
 | 500 | Worker inference failure |
 | 503 | Audio runtime unavailable (`mlx-audio` / `heylook-coreai-worker` missing) or `auth_misconfigured` |

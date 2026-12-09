@@ -315,3 +315,57 @@ the range spans.
 - **Before 2.0.337** MLX `cohere_asr` / `cohere_asr_v2` STT checkpoints were
   not recognized; **2.0.338** added `.mlmodelc` CoreML ANE speech bundle
   recognition (`coreai_cohere_asr_v2`).
+- **Before 2.0.340** `performance.decoding` (`DecodingInfo`: `layer_contrast`,
+  `layer_contrast_ref_layer`, `loop_contrast`, `cot_thermostat_scale`,
+  `weight_patch_scale`, `draft_blocked`) did not exist.
+- **Before 2.0.341** Qwen3-TTS `CustomVoice` and `VoiceDesign` had no
+  `TalkerPrefixCache` (capacity raised from `32` to `96` in **2.0.342**), no
+  compiled 15-step code predictor, and no eager 1-frame chunk-1 streaming.
+- **Before 2.0.343** there was no `heylook presets sync` CLI.
+- **Before 2.0.344** uvicorn used a 5 s HTTP keep-alive timeout (raised to 65 s
+  in **2.0.344** and `130` s in **2.0.345** to outlast Caddy's 120 s proxy
+  keep-alive).
+- **Before 2.0.346** MLX `b1_runner` keyed KV prefixes and vision features by
+  the whole-request image list, so adding or swapping an image in a later turn
+  always triggered a full `new_image_set` miss and re-encoded every image; from
+  **2.0.346**, prefix-scoped APC media hashing (`PrefixMediaSalt`),
+  image-bearing suffix restore, per-image `VisionFeatureCache`, and
+  `performance.cache.{vision_cached_images, vision_total_images}` ship on
+  Qwen3.5, Qwen4, and Gemma 4.
+- **Before 2.0.347** top-level `system` accepted strings only (no
+  `"system_media"` capability or `TextBlock | ImageBlock` list), there was no
+  `POST /v1/cache/warm` (`messages: []` or `open_final_user_turn: true`), no
+  `engine.vision` geometry object on `/v1/models`, and no SQLite `system_media`
+  on conversations/notebooks/presets or `/system-media/{media_id}` routes.
+- **Before 2.0.348** MLX always ran PIL resize passes even on patch-aligned
+  frames, `POST /v1/models/{id}/image-plan` did not accept `max_tokens` (nor
+  return `recommended` / `recommended_tokens`), and JSON/ZIP preset
+  export/import did not carry portable base64 `system_media`.
+- **Before 2.0.349** `/v1/messages` and `/v1/cache/warm` did not accept
+  user-turn `type: "video"` blocks (`frames` zero-MP4 bursts or `base64`/`url`
+  clips), `/v1/models` had no `"video"` capability or
+  `engine.vision.supports_video`, and `/v1/conversations/{id}/media/{media_id}`
+  did not support HTTP `Range` (`206 Partial Content`).
+- **Before 2.0.350** all `/v1/embeddings` models ran on GPU (`mlx` or `gguf`)
+  and shared the LLM LRU and FIFO gate; from **2.0.350**, standalone CoreML ANE
+  `EmbeddingGemma 2` bundles (`engine.runtime.value == "coreai-ane"`,
+  `engine.embedding.compute == "ane"`) run through isolated non-evicting
+  `CoreAIRouter` alongside CoreAI ANE STT.
+- **Before 2.0.351** `Qwen3-TTS` `CustomVoice` checkpoints did not support
+  `voice_cloning` / `/v1/audio/voices` alongside `tts_instruct` (requiring a
+  separate `Base` model reload for cloned voices), `engine.audio` did not split
+  `builtin_voices` vs `registered_voices`, and non-streaming ICL WAV cloning on
+  `Base` had a `ref_codes` frame-layout transpose bug.
+- **Before 2.0.353** `/v1/audio/speech` did not accept `prosody` (`dict[str,
+  float]`) and `/v1/models` had no `"tts_prosody"` capability or
+  `engine.audio.{supports_prosody, prosody_axes, prosody_source}`.
+- **Before 2.0.354** MLX had no bounded post-activity `MetalKeepAlive`
+  (`engine.settings.metal_keep_alive`, `HEYLOOK_MLX_METAL_KEEP_ALIVE_S`), so
+  multi-second idle pauses between turns could hit Apple Silicon Metal
+  residency ramp-down; **2.0.354** also added Qwen4 `T <= 256` PLE fast path,
+  media-prefix pure-text suffix embedding (`qwen_media_suffix_only`), and
+  `QSAKVCache` indexer-key restoration.
+- **Before 2.0.356** `layer_contrast` (DoLa) also contrasted inside open
+  `<think>...</think>` reasoning spans rather than passing through until
+  visible answer tokens, and load-time `weight_patch` refused affine-quantized
+  linear weights even with opt-in `allow_quantized = "true"`.

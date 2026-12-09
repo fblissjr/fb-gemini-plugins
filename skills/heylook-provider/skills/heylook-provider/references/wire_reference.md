@@ -16,7 +16,7 @@ schema to confirm a bound.
 ```jsonc
 {
   "model": "id from /v1/models",   // required in practice: absent is a 400 listing the ids
-  "system": "top-level string",     // NOT a system role inside messages
+  "system": "top-level string",     // or [{type: "text"|"image", ...}] on models with "system_media"
   "messages": [ { "role": "user" | "assistant", "content": string | Block[] } ],
 
   // sampling: every one optional, absent = server cascade decides
@@ -29,7 +29,7 @@ schema to confirm a bound.
   "repetition_context_size": 64,    // >= 1
   "presence_penalty":        0.0,   // 0.0 .. 2.0
   "loop_contrast":           0.0,   // 0.0 .. 2.0 (looped-transformer MLX models with loop_contrast)
-  "layer_contrast":          0.0,   // 0.0 .. 2.0 (non-looped MLX models with layer_contrast / DoLa)
+  "layer_contrast":          0.0,   // 0.0 .. 2.0 (non-looped MLX models with layer_contrast / DoLa; exact passthrough inside <think>)
   "seed":                    12345,
 
   // ending
@@ -240,6 +240,51 @@ A block with a source type but no `data` and no `url` is a 422 naming the
 missing field. An image that cannot be decoded is a 400, or an in-band
 `invalid_request_error` on a stream.
 
+### System-prompt images (`system_media`)
+
+On models advertising `"system_media"` in `capabilities` (and
+`engine.vision.supports_system_media: true`), top-level `system` accepts either
+a string or an ordered list of `TextBlock` and `ImageBlock` items (e.g. a
+pinned character portrait or reference sheet ahead of system instructions):
+
+```json
+"system": [
+  { "type": "text", "text": "Your appearance:" },
+  { "type": "image", "source": { "type": "base64", "media_type": "image/jpeg", "data": "<raw base64>" } },
+  { "type": "text", "text": "You are concise and warm." }
+]
+```
+
+Put stable images ahead of mutable system text so prefix-scoped APC keeps the
+system image cached even if trailing system instructions change. Sending image
+blocks inside `system` to a model whose template does not render system media
+answers **400** on both MLX and GGUF.
+
+### Video (user-turn MLX only)
+
+On MLX models advertising `"video"` in `capabilities` (and
+`engine.vision.supports_video: true`), user turns accept `{"type": "video", ...}`
+in three source forms:
+
+- **Zero-MP4 frame burst (`source.type == "frames"`, 1..64 frames)**: skips
+  temp files and `ffmpeg`, ideal for live webcam bursts (pad to an even frame
+  count such as 2, 4, or 6 when `engine.vision.temporal_patch_size == 2`):
+  ```json
+  { "type": "video", "source": {
+      "type": "frames",
+      "fps": 2.0,
+      "frames": [
+        { "media_type": "image/jpeg", "data": "<raw base64>" },
+        { "media_type": "image/jpeg", "data": "<raw base64>" }
+      ]
+  } }
+  ```
+- **Encoded clip (`source.type == "base64"` or `"url"`)**: mp4/webm/mov clip up
+  to 64 MiB (remote `http(s)` URLs enforce the same SSRF public-IP guard as
+  images).
+
+Video blocks on GGUF, non-video MLX models, or non-user roles answer **400**.
+
 ### Audio: gguf only
 
 ```json
@@ -266,17 +311,21 @@ rather than stripping it: on models whose chat templates consume
 drops them cleanly per template (`reasoning_content`, `<think>` tags, or omit)
 without leaking markers into templates that do not support them.
 
-## Multi-turn history and prompt caching
+## Multi-turn history, prompt caching, and `POST /v1/cache/warm`
 
 Both engines reuse KV prefixes automatically (MLX via `b1_runner`'s zero-copy
-CoW `PrefixCacheStore` or `BatchGenerator` APC; gguf via `llama-server` slot
-prefixes, `-cram` host-RAM prompt cache, and `--ctx-checkpoints`). Client
+CoW `PrefixCacheStore` + per-image/video `VisionFeatureCache`, or
+`BatchGenerator` APC; gguf via `llama-server` slot prefixes, `-cram` host-RAM
+prompt cache, and `--ctx-checkpoints`). Bounded post-activity MLX
+`MetalKeepAlive` (`engine.settings.metal_keep_alive`, default `120` s via
+`HEYLOOK_MLX_METAL_KEEP_ALIVE_S`, `0` disables) prevents Apple Silicon idle
+Metal residency/clock drops across multi-second conversational pauses. Client
 structuring governs cache hit rates:
 
-- **System prompt boundary**: keep shared instructions in top-level `system`.
-  MLX snapshots the exact rendered system prefix boundary on both text and
-  vision requests (`v2.0.255`), so new threads sharing a system prompt skip
-  re-prefilling it.
+- **System prompt boundary (text + `system_media`)**: keep shared instructions
+  and pinned reference images in top-level `system`. MLX snapshots the exact
+  rendered system prefix boundary (including system images) so new threads
+  sharing a system prompt skip re-prefilling and re-encoding it.
 - **`user_only` static preambles**: when omitting `system` (e.g. single-turn
   batching or RAG), place fixed instructions/context *before* the varying query
   so coarse interior checkpoints (`v2.0.255`) hit on request 2+.
@@ -284,17 +333,37 @@ structuring governs cache hit rates:
   blocks in `messages`, and keep `reasoning_effort` unchanged mid-thread when
   `engine.thinking.depth.changes_prefix` is `true` (changing it alters the
   rendered prefix and forces full re-prefill).
-- **Multi-image turns (`new_image_set`)**: MLX keys both KV prefix entries and
-  encoded vision features by the ordered hash of the request's entire image
-  list. Text follow-ups on the same images reuse both vision encodings and KV
-  (`engine.cache.image_reuse: true` on `b1_runner`), whereas **adding a new
-  image in a later turn** misses (`performance.cache.cause: "new_image_set"`)
-  and re-encodes/re-prefills from that boundary. Group multi-image prompts in
-  one turn whenever possible.
+- **Prefix-scoped multimodal caching (`b1_runner`, `v2.0.346`–`v2.0.354`)**:
+  on MLX `b1_runner` (Qwen3.5, Qwen4, Gemma 4), every prefix length `m` is
+  keyed only by the cumulative hash of the image/video spans ending `<= m`
+  (`PrefixMediaSalt`), and per-item `VisionFeatureCache` caches projected ViT
+  features independently per image/video. Adding or swapping a later user image
+  or video burst restores the prior text + pinned system/earlier-turn prefix
+  and skips the vision tower on already-cached media (`vision_cached_images` /
+  `vision_total_images` in `performance.cache`), while pure-text follow-ups
+  after a cached media prefix skip `get_input_embeddings` completely. On
+  non-`b1_runner` fallback paths (or unsupported media layouts), MLX falls back
+  to the whole-request media hash (`cause: "new_image_set"`).
+- **Explicit prefill warming (`POST /v1/cache/warm`, `v2.0.347+`)**: prefills a
+  prefix off the critical path without generating tokens. Request fields:
+  `model`, optional `system` (string or blocks), `messages` (may be `[]` with
+  `system` to warm `[system + system_media]` once before Turn 1), `thinking`,
+  `reasoning_effort`, `tools`, `tool_choice`, and `open_final_user_turn` (bool,
+  default `false`). Setting `open_final_user_turn: true` on a trailing user
+  message carrying pending media (image or video burst) omits the turn closer
+  and generation prompt so recurrent/DeltaNet caches checkpoint right after
+  `<|vision_end|>` — letting a real-time app overlap visual prefill on Metal
+  with concurrent ANE STT, then append the transcript on `/v1/messages` as a
+  tiny pure-text suffix restore. Returns `{status: "warmed"|"aborted", model,
+  request_id, prompt_tokens, cached_tokens, processed_tokens, outcome,
+  vision_cached_images, vision_total_images, elapsed_ms, open_final_user_turn}`.
+  Exact cached prefixes return immediately with `processed_tokens: 0`; send a
+  fresh `X-Request-ID` and cancel via `DELETE /v1/requests/{id}`.
 - **Template stability & diagnostics**: read `engine.template.prefix_stable`
   beforehand, and inspect `usage.cache_read_input_tokens` +
-  `performance.cache` (`outcome`, `cause`, `cached_tokens`). Known `cause`
-  values: `memory`, `cold`, `new_image_set` (MLX); `cold`, `no_common_prefix`,
+  `performance.cache` (`outcome`, `cause`, `cached_tokens`,
+  `vision_cached_images`, `vision_total_images`). Known `cause` values:
+  `memory`, `cold`, `new_image_set` (MLX); `cold`, `no_common_prefix`,
   `probable_template_diverged`, `probable_budget_skipped`, `probable_evicted`
   (gguf, inferred by heylook's cache witness).
 
@@ -430,8 +499,9 @@ not apply is `null` in both modes.
 | `queue_wait_ms` | Time in the FIFO generation gate. An idle gate reports a tiny nonzero float, so absent means not measured |
 | `thinking_duration_ms`, `content_duration_ms` | Time from the first emitted segment of each kind to its end, in both modes. `0` is a real value: under one millisecond, as when a short answer is released in one piece |
 | `peak_memory_gb` | MLX only: generation on gguf runs in a subprocess that does not report it |
-| `cache` | `{prompt_tokens, cached_tokens, processed_tokens, outcome, cause, reason}`; `outcome` is `reused`, `miss` or `ineligible`; see Multi-turn history and prompt caching for `cause` values |
+| `cache` | `{prompt_tokens, cached_tokens, processed_tokens, outcome, cause, reason, vision_cached_images, vision_total_images}`; `outcome` is `reused`, `miss` or `ineligible`; `vision_cached_images` / `vision_total_images` report per-image/video ViT hits on `b1_runner`; see Multi-turn history and prompt caching for `cause` values |
 | `speculative` | When a drafter ran: `{drafted, accepted, emitted, acceptance_rate, draft_share}`; the two rates are different quantities. MLX drafts too (a sibling drafter folder, nested `<model>/mtp/`, quantized `*-MTP-<quant>` folder since `v2.0.269`, or a `"built-in MTP head"` in the checkpoint's own weights) and reports `accepted`, `emitted` and `draft_share`; `drafted` and `acceptance_rate` are null there, since only gguf knows the drafter's proposals. On MLX `kind == "mtp"` drafters (`v2.0.250`–`v2.0.251`; owned `b1_runner` `SpeculativeSession` since `v2.0.269`, clamping stop tokens before cache commit and persisting stateful drafter KV across turns), `presence_penalty`, `repetition_penalty`, `thinking.budget_tokens`, and non-greedy sampling (via lossless Leviathan rejection sampling since `v2.0.249`) all draft; structured output (`response_format`), logit bias, penalties on non-MTP drafters (`dflash`), and prompts exceeding `draft_max_context` (`v2.0.246`) run undrafted and carry no `performance.speculative` |
+| `decoding` | When decoding modifiers or draft blockers applied (`v2.0.340+`): `{layer_contrast, layer_contrast_ref_layer, loop_contrast, cot_thermostat_scale, weight_patch_scale, draft_blocked}` (`draft_blocked`: `"layer_contrast" | "loop_contrast" | "logits_processor" | "max_context"`) |
 
 Time to first token is not returned in either mode. On a stream, time the
 first `content_block_delta` yourself; non-streaming it is unobservable.
@@ -504,16 +574,18 @@ headless admin callers only — **heylook's bundled web UI never sends
   `tailscale serve` that rewrite `Host` to `127.0.0.1`). Non-browser HTTP
   clients (`curl`, `httpx`, SDKs) omit both headers and pass; cookie-authenticated
   state changes additionally require at least one of `Origin` or `Sec-Fetch-Site`.
-- **No CORS, security headers, SSRF guard & login rate limiting**: the server
+  - **No CORS, security headers, SSRF guard & login rate limiting**: the server
   sends no CORS headers and attaches `Content-Security-Policy: frame-ancestors 'self'`,
   `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff`, and
   `Referrer-Policy: same-origin` to every HTTP response (plus
-  `X-Accel-Buffering: no` on SSE and streaming PCM routes). `POST /login` is
-  per-peer rate-limited (10 failures / 60 s -> `429` + `Retry-After`) and
-  preserves only safe same-origin `?next=` return paths. Remote `http(s)` image
-  URLs on `/v1/messages` refuse non-public IPs (private, loopback, link-local,
-  multicast, reserved) and embedded credentials across up to 3 redirects, capped
-  at 25 MiB. Browser clients must be same-origin or call through a backend proxy.
+  `X-Accel-Buffering: no` on SSE and streaming PCM routes; uvicorn holds idle
+  HTTP/1.1 keep-alive connections for `UVICORN_TIMEOUT_KEEP_ALIVE = 130` s).
+  `POST /login` is per-peer rate-limited (10 failures / 60 s -> `429` +
+  `Retry-After`) and preserves only safe same-origin `?next=` return paths.
+  Remote `http(s)` media URLs on `/v1/messages` refuse non-public IPs (private,
+  loopback, link-local, multicast, reserved) and embedded credentials across up
+  to 3 redirects, capped at 25 MiB (images) or 64 MiB (video). Browser clients
+  must be same-origin or call through a backend proxy.
 
 ## Request ids and cancelling
 
@@ -606,6 +678,9 @@ reported `stop_sequence`. It is indistinguishable from budget exhaustion:
       "thinking": { "switch": "...", "depth": { "variable", "values", "aliases", "default",
                                                 "unknown", "changes_prefix", "off" },
                     "budget": { "enforced", "reason" }, "template": "..." },
+      "vision":   { "supports_system_media": true, "supports_video": true,
+                    "patch_align_px": 32, "min_pixels": 65536, "max_pixels": 16777216,
+                    "native_grid_px": 768, "temporal_patch_size": 2, "max_soft_tokens": null },
       "image":    null,
       "speculative": { "drafter", "type", "in_force" },
       "decoding": { "mode": { "value": "autoregressive" }, "request_fields": { "value": null } },
@@ -617,14 +692,17 @@ reported `stop_sequence`. It is indistinguishable from budget exhaustion:
 
 `capabilities` is what the server will serve; `modalities` is the checkpoint
 author's description. Gate on the former. Chat capabilities are `chat`,
-`vision`, `audio` (gguf only), `tools`, `thinking` (a switch detected in the
-template in force), `reasoning_effort` (a detected depth control),
-`thinking_budget`, `loop_contrast`, and `layer_contrast`.
+`vision`, `system_media`, `video` (MLX video-capable checkpoints only), `audio`
+(gguf only), `tools`, `thinking` (a switch detected in the template in force),
+`reasoning_effort` (a detected depth control), `thinking_budget`,
+`loop_contrast`, and `layer_contrast`.
 An embedding model's row lists `embedding` plus its input modalities (`text`,
 `image`, `audio`, `video`) and no `chat`; its `engine.embedding` is the object
-`embeddings.md` describes, null on non-embedding rows. An audio model's row
-lists `stt` or `tts` (plus `tts_streaming`, `voice_cloning`, `tts_instruct`)
-and no `chat`; its `engine.audio` is the object `audio.md` describes (with
+`embeddings.md` describes (with `engine.runtime.value == "coreai-ane"` and
+`engine.embedding.compute == "ane"` on non-evicting Apple Neural Engine
+bundles), null on non-embedding rows. An audio model's row lists `stt` or `tts`
+(plus `tts_streaming`, `voice_cloning`, `tts_instruct`, `tts_prosody`) and no
+`chat`; its `engine.audio` is the object `audio.md` describes (with
 `engine.runtime.value == "mlx-audio"` or `"coreai-ane"` and
 `engine.audio.compute == "ane"` on Apple Neural Engine speech bundles), null on
 non-audio rows. Filter a chat selector on `chat`.
@@ -633,9 +711,10 @@ The `engine` object has one shape on every engine and answers for unloaded
 models too. `runtime`, `context`, `settings`, `cache`, `decoding` and
 `speculative` hold **facts**, `{value, provenance, source}` (`decoding` and
 `speculative` are `null` on embedding rows): read `.value`
-through one helper rather than at each call site. `thinking` is a
-plain object (`null` on embedding rows or when there is no template to judge), read directly (`client_recipes.md`, Thinking control, gives the
-`thinking` shape). What a client gates on:
+through one helper rather than at each call site. `thinking`, `vision`,
+`embedding`, and `audio` are plain objects (`null` when not applicable), read
+directly (`client_recipes.md`, Thinking control, gives the `thinking` shape).
+What a client gates on:
 
 - `engine.context.length.value`: the model's window (null where the files do
   not say). Size a prompt against it rather than learning the ceiling from a
@@ -643,6 +722,15 @@ plain object (`null` on embedding rows or when there is no template to judge), r
   allocated for a loaded gguf model; it is null before a load, and on MLX,
   which allocates none up front.
 - `engine.thinking.depth.values`: the `reasoning_effort` vocabulary.
+- `engine.vision`: derived vision geometry on MLX and GGUF vision models
+  (`supports_system_media`, `supports_video`, `patch_align_px`, `min_pixels`,
+  `max_pixels`, `native_grid_px`, `temporal_patch_size`, `max_soft_tokens`).
+  Snap client-side crops/webcam frames to `patch_align_px` and `>= min_pixels`
+  to hit MLX's zero-resample fast path, and pad zero-MP4 video frame bursts to
+  multiples of `temporal_patch_size`.
+- `engine.settings.metal_keep_alive`: bounded post-activity Metal residency
+  keep-alive seconds on both MLX (`HEYLOOK_MLX_METAL_KEEP_ALIVE_S`, default
+  `120`) and gguf.
 - `engine.decoding`: `mode.value` (`autoregressive` | `diffusion`),
   `request_fields.value` (the request fields this engine path reads; null means
   every sampler field — hide a control whose field is not listed), and for
@@ -692,16 +780,20 @@ cannot disagree. Three arms stay open, so handle the refusal regardless:
 
 ```http
 POST /v1/models/{id}/image-plan
-{"sizes": [[1920, 1080], [4032, 3024]]}
+{"sizes": [[1920, 1080], [4032, 3024]], "max_tokens": 256}
 ```
 
-Takes 1 to 16 `[width, height]` pairs, each side 1 to 16384: the size each
-image will be sent at. Returns `{model_id, engine, images: [{size, tokens,
-target}], source}`: the prompt tokens each image adds and the size the engine
-resizes it to (`target` is null on gguf, where llama.cpp does not say). The
-numbers come from the engine itself: the loaded MLX model's processor, or
-llama-server's token counter. Planning never loads a model, so a model that is
-not resident is a **409**; a model served without images is a 400.
+Takes 1 to 16 `[width, height]` pairs, each side 1 to 16384 (the size each
+image will be sent at), plus an optional `max_tokens` (`16..16384`) per-image
+vision token budget. Returns `{model_id, engine, images: [{size, tokens,
+target, recommended?, recommended_tokens?}], source}`: the prompt tokens each
+image adds, the size the engine resizes it to (`target` is null on gguf, where
+llama.cpp does not say), and — whenever `max_tokens` is provided — patch-aligned
+`recommended` `[width, height]` dimensions with engine-verified
+`recommended_tokens`. The numbers come from the engine itself: the loaded MLX
+model's processor, or llama-server's token counter. Planning never loads a model,
+so a model that is not resident is a **409**; a model served without images is
+a 400.
 
 ### Loading
 
@@ -712,9 +804,10 @@ same split `/v1/messages` makes. `warm=true` also runs a 1-token generation to
 pay the Metal kernel JIT, behind the global generation gate (and
 `warm_vision=true` additionally warms a VLM's vision tower on a tiny synthetic
 image); a failed warm is still a 200 with `warmed: false` and `warm_error`, and
-the model is loaded either way. Calling `/load` on an STT or TTS model preloads
-(and with `warm=true`, warms) it inside its isolated audio worker (`AudioRouter`
-or `CoreAIRouter`) without evicting the resident LLM or touching the LLM gate.
+the model is loaded either way. Calling `/load` on an STT, TTS, or `coreai-ane`
+embedding model preloads (and with `warm=true`, warms) it inside its isolated
+worker (`AudioRouter` or `CoreAIRouter`) without evicting the resident LLM or
+touching the LLM gate.
 
 One model is resident by default (LRU eviction), and one engine family at a
 time: loading an MLX model evicts resident gguf models and the reverse.

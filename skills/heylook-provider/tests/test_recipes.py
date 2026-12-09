@@ -67,6 +67,13 @@ def _audio_ns() -> dict:
     return ns
 
 
+@lru_cache(maxsize=1)
+def _warm_ns() -> dict:
+    ns: dict = {}
+    exec(compile(_block_with("def warm_cache"), "client_recipes.md:warm", "exec"), ns)
+    return ns
+
+
 class TestPresetExpansion:
     def test_override_box_leaves_existing_system_prompt_when_preset_prompt_empty(self):
         apply_preset = _preset_ns()["apply_preset_to_request"]
@@ -229,12 +236,51 @@ class TestEmbeddingBatchPlanner:
         with pytest.raises(ValueError):
             plan([oversized], limits)
 
+    def test_pick_ane_embedding_model_ignores_gpu_rows_and_checks_modalities(self):
+        pick_ane = _embeddings_ns()["pick_ane_embedding_model"]
+        mlx_row = {
+            "id": "embeddinggemma-2-MLX-BF16",
+            "capabilities": ["embedding", "text", "image", "audio", "video"],
+            "engine": {
+                "runtime": {"value": "mlx-vlm"},
+                "embedding": {"modalities": ["text", "image", "audio", "video"]},
+            },
+        }
+        ane_text_only = {
+            "id": "embeddinggemma-2-ane-text",
+            "capabilities": ["embedding", "text"],
+            "engine": {
+                "runtime": {"value": "coreai-ane"},
+                "embedding": {"compute": "ane", "modalities": ["text"]},
+            },
+        }
+        ane_vision = {
+            "id": "embeddinggemma-2-ane",
+            "capabilities": ["embedding", "text", "image", "audio"],
+            "engine": {
+                "runtime": {"value": "coreai-ane"},
+                "embedding": {"compute": "ane", "modalities": ["text", "image", "audio"]},
+            },
+        }
+        assert pick_ane([mlx_row, ane_text_only]) is None
+        assert pick_ane([mlx_row, ane_text_only, ane_vision])["id"] == "embeddinggemma-2-ane"
+        assert pick_ane([mlx_row, ane_text_only], need_modalities={"text"})["id"] == "embeddinggemma-2-ane-text"
+
 
 def test_url_recipes_percent_encode_model_id():
     image_plan_block = _block_with("def image_plan")
     load_block = _block_with("/load")
     assert "quote(model" in image_plan_block
+    assert "max_tokens" in image_plan_block
     assert "quote(model" in load_block
+
+
+def test_warm_cache_recipe_compiles_with_open_turn_support():
+    warm = _warm_ns()["warm_cache"]
+    assert callable(warm)
+    block = _block_with("def warm_cache")
+    assert "open_final_user_turn" in block
+    assert "/v1/cache/warm" in block
 
 
 class TestStreamingAuthAndErrorHandling:
@@ -300,3 +346,33 @@ class TestAudioRecipes:
         assert pick(rows[:-1])["id"] == "parakeet-ane"
         assert pick(rows[:2])["id"] == "parakeet-mlx"
         assert pick(rows[:1]) is None
+
+    def test_pick_tts_model_prefers_dual_capable_custom_voice_and_prosody(self):
+        pick = _audio_ns()["pick_tts_model"]
+        base_clone = {
+            "id": "Qwen3-TTS-12Hz-1.7B-Base-bf16",
+            "capabilities": ["tts", "tts_streaming", "voice_cloning"],
+        }
+        custom_06b = {
+            "id": "Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16",
+            "capabilities": ["tts", "tts_streaming"],
+        }
+        custom_17b = {
+            "id": "Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16",
+            "capabilities": ["tts", "tts_streaming", "voice_cloning", "tts_instruct", "tts_prosody"],
+        }
+        assert pick([base_clone, custom_06b, custom_17b], prefer_voice_cloning=True)["id"] == custom_17b["id"]
+        assert pick([custom_06b, base_clone], prefer_voice_cloning=True)["id"] == base_clone["id"]
+        assert pick([base_clone, custom_06b, custom_17b])["id"] == custom_17b["id"]
+
+    def test_build_tts_speech_body_omits_instruct_when_prosody_active(self):
+        build = _audio_ns()["build_tts_speech_body"]
+        # Neutral / zero prosody keeps instruct
+        neutral = build("m-tts", "Hello", voice="serena", instruct="Cheerful tone", prosody={"warm": 0.0})
+        assert neutral["instruct"] == "Cheerful tone"
+        assert "prosody" not in neutral
+
+        # Active prosody strips instruct so cached text instruct does not fight mood
+        steered = build("m-tts", "Shh", voice="serena", instruct="Cheerful tone", prosody={"whisper": 1.1, "warm": 0.0})
+        assert "instruct" not in steered
+        assert steered["prosody"] == {"whisper": 1.1}

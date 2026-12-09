@@ -4,6 +4,22 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.39.0] - 2026-12-09
+
+### Added
+
+- **`heylook-provider` (`v0.26.0` $\rightarrow$ `v0.27.0`, verified against `heylookitsanllm 2.0.356`)**:
+  - Documented native system-prompt images (`system_media` capability, `TextBlock | ImageBlock` `system` lists, SQLite `system_media` on conversations/notebooks/presets, sparse-PATCH preservation on `PUT /v1/presets/{id}`, portable base64 JSON/ZIP preset export/import, and `/system-media/{media_id}` routes) and user-turn `type: "video"` content blocks (`frames` zero-MP4 bursts up to 64 frames plus `base64`/`url` clips up to 64 MiB, `"video"` capability, and HTTP `Range` / `206` conversation media serving).
+  - Documented `POST /v1/cache/warm` (`CacheWarmRequest`/`CacheWarmResponse`, `messages: []` system-only warm, `open_final_user_turn: true` recurrent/DeltaNet media warm, exact-hit skip, and `DELETE /v1/requests/{id}` cancellation), prefix-scoped multimodal APC + per-image/video `VisionFeatureCache` (`performance.cache.{vision_cached_images, vision_total_images}`), derived `engine.vision` geometry, budget-aware `POST /v1/models/{id}/image-plan` (`max_tokens` $\rightarrow$ `recommended` / `recommended_tokens`) with MLX's zero-resample fast path, bounded post-activity MLX `MetalKeepAlive` (`engine.settings.metal_keep_alive`), and `performance.decoding` (`DecodingInfo`).
+  - Documented non-evicting CoreML Apple Neural Engine (`coreai-ane`) `EmbeddingGemma 2` embeddings (`engine.embedding.compute == "ane"`, `CoreAIRouter` isolation bypassing LLM LRU and FIFO gate, dynamic `limits.items` chunking, and cross-runtime vector space separation).
+  - Documented `Qwen3-TTS` `CustomVoice` simultaneous voice cloning + `instruct` + continuous mid-layer `prosody` axis steering (`"tts_prosody"`, `prosody: dict[str, float]` in `-2.0..2.0`, `builtin_voices` vs `registered_voices`, `422` built-in name guard, atomic 3-cache eviction, `TalkerPrefixCache` 96-slot reuse, and the omit-`instruct` rule whenever `prosody` is active).
+  - Added executable client recipes and pytest coverage in [`references/client_recipes.md`](skills/heylook-provider/skills/heylook-provider/references/client_recipes.md), [`tests/test_recipes.py`](skills/heylook-provider/tests/test_recipes.py), and [`tests/test_probe.py`](skills/heylook-provider/tests/test_probe.py) (`warm_cache`, `pick_ane_embedding_model`, `pick_tts_model`, `build_tts_speech_body`, `max_tokens` on `image_plan`, and `v2.0.356` probe matrices).
+
+### Changed
+
+- **`heylook-provider` (`v0.26.0` $\rightarrow$ `v0.27.0`, verified against `heylookitsanllm 2.0.356`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`wire_reference.md`](skills/heylook-provider/skills/heylook-provider/references/wire_reference.md), [`audio.md`](skills/heylook-provider/skills/heylook-provider/references/audio.md), [`embeddings.md`](skills/heylook-provider/skills/heylook-provider/references/embeddings.md), [`routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), [`older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md), [`gemini_migration.md`](skills/heylook-provider/skills/heylook-provider/references/gemini_migration.md), [`openai_wire.md`](skills/heylook-provider/skills/heylook-provider/references/openai_wire.md), and [`skills/heylook-provider/README.md`](skills/heylook-provider/README.md) with all `2.0.340`–`2.0.356` wire contracts, `heylook presets sync` CLI, `UVICORN_TIMEOUT_KEEP_ALIVE = 130`, `layer_contrast` `<think>` passthrough, and version boundaries (also updated the stale `tools`/`tool_choice` row in `openai_wire.md`).
+
 ## [0.38.0] - 2026-12-08
 
 ### Added

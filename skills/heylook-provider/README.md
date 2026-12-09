@@ -1,6 +1,6 @@
 # heylook-provider
 
-*Last updated: 2026-12-08*
+*Last updated: 2026-12-09*
 
 Integration knowledge and runtime capability discovery for [heylook](https://github.com/fblissjr/heylookitsanllm) (`heylookitsanllm`), a local multimodal LLM server on Apple Silicon serving MLX and gguf models. Built for **Google Antigravity** (`agy` CLI v1.4.0+ and Antigravity App v2.24.0+), **Gemini CLI**, **Gemini Spark** (`Customize > Skills`), and **Claude Code** when applications add `heylook` as an inference provider — not for working inside the server codebase.
 
@@ -55,7 +55,7 @@ gemini skills install https://github.com/fblissjr/fb-gemini-plugins.git --path s
 
 | Skill | Trigger | Description |
 |-------|---------|-------------|
-| `heylook-provider` | "add heylook as a provider", "heylook API", a 400/401/403/404/409/422/429/503 from a heylook request, configuring `x-api-key` or Bearer auth, wiring `tools`/`tool_choice`, parsing its SSE stream, cancelling an in-flight request or ending thinking early, computing embeddings, wiring native STT (MLX or ANE) or streaming PCM16 TTS/voices, sending images or audio to a local model, using its conversation store or presets | Runtime model discovery against install-local ids, capability gating, auth & browser-origin guards, client-side image resize, native audio workers, and the deliberate differences from Anthropic's spec |
+| `heylook-provider` | "add heylook as a provider", "heylook API", a 400/401/403/404/409/422/429/503 from a heylook request, configuring `x-api-key` or Bearer auth, wiring `tools`/`tool_choice`, sending `system_media` images or user-turn `video` bursts/clips, warming prefixes via `/v1/cache/warm`, parsing its SSE stream, cancelling an in-flight request or ending thinking early, computing embeddings (MLX, gguf, or non-evicting `coreai-ane`), wiring native STT (MLX or ANE) or streaming PCM16 TTS with cloning, `instruct`, and `prosody` steering, using its conversation store or presets | Runtime model discovery against install-local ids, capability gating, auth & browser-origin guards, patch-aligned client-side image resize, prefix-scoped multimodal caching, isolated ANE/audio workers, and the deliberate differences from Anthropic's spec |
 
 ## Invocation
 
@@ -95,8 +95,11 @@ everything following from the server being **local and single-user**:
   that follows has two shapes — a 400, or an in-band error event on a stream.
   Context length, the thinking-depth vocabulary and the request fields an
   engine reads come from each model's `engine` object.
-- `/v1/messages` has **no server-side image resize**; the client downscales,
-  and `/v1/models/{id}/image-plan` reports what a size costs the model.
+- `/v1/messages` has **no server-side image resize**; the client downscales
+  (snapping to `engine.vision.patch_align_px` when available to hit MLX's
+  zero-resample fast path), and `/v1/models/{id}/image-plan` reports what a
+  size costs the model plus optional `max_tokens` patch-aligned `recommended`
+  dimensions.
 - `max_tokens` is **optional** — absent means the server's 4-layer sampler cascade
   decides (floor, vendor `generation_config` / GGUF header, model `heylook.toml`,
   request), so a client-side default carried over from Anthropic code
@@ -106,10 +109,15 @@ everything following from the server being **local and single-user**:
   `thinking_budget_tokens` renames) vs. `/v1/conversations` (server-owned
   history, detached generation runs that outlive disconnect, and store-keyed
   `params` / `overrides`), plus Anthropic SDK vs. raw HTTP tradeoffs.
-- **Prompt caching & multi-turn hygiene**: keeping shared instructions in
-  top-level `system`, replaying assistant `thinking` blocks in `messages`
-  history, keeping `reasoning_effort` steady when `changes_prefix` is true, and
-  grouping multi-image sets in one turn to avoid `new_image_set` misses.
+- **Prefix-scoped multimodal caching, `/v1/cache/warm`, & `MetalKeepAlive`**:
+  keeping shared instructions and pinned `system_media` images in top-level
+  `system`, replaying assistant `thinking` blocks in `messages` history,
+  keeping `reasoning_effort` steady when `changes_prefix` is true, reusing
+  prior prefixes and per-image/video ViT features (`vision_cached_images`) when
+  adding or swapping images/videos on `b1_runner`, pre-warming prefixes off the
+  critical path via `POST /v1/cache/warm` (`messages: []` or
+  `open_final_user_turn: true`), and relying on bounded post-activity MLX
+  `MetalKeepAlive` across multi-second conversational pauses.
 - A busy server answers **503 with `Retry-After`**, which is a queue rather
   than a quota.
 - A cold model load happens **before the response begins**, putting nothing on
@@ -135,13 +143,16 @@ everything following from the server being **local and single-user**:
   it).
 
 Plus the deliberate spec differences (`thinking` also takes a bool, depth is
-each model's own `reasoning_effort` vocabulary, engine-neutral `tools` /
-`tool_choice` gated on `"tools"`, `response_format` is OpenAI's shape, removed
-and misspelt fields are refused while other unknown fields are ignored, and
-heylook's stream extensions), alongside isolated non-evicting audio workers for
-native STT (`/v1/audio/transcriptions` across MLX and Apple Neural Engine
-`coreai-ane`), streaming containerless PCM16 TTS (`/v1/audio/speech`), and
-server-side named voices (`/v1/audio/voices`). That list is hand-maintained and
+each model's own `reasoning_effort` vocabulary, `system` accepts `text`+`image`
+blocks on `"system_media"` models, user turns accept zero-MP4 `frames` bursts
+or clips on `"video"` MLX models, engine-neutral `tools` / `tool_choice` gated
+on `"tools"`, `response_format` is OpenAI's shape, removed and misspelt fields
+are refused while other unknown fields are ignored, and heylook's stream
+extensions including `performance.decoding`), alongside isolated non-evicting
+workers for Apple Neural Engine `coreai-ane` embeddings and STT, streaming
+containerless PCM16 TTS (`/v1/audio/speech`) with simultaneous cloning,
+`instruct`, and continuous `prosody` steering, and server-side named voices
+(`/v1/audio/voices`). That list is hand-maintained and
 has shipped incomplete, so the skill defers to the server's `/openapi.json`.
 
 Beyond the skill body: reference files (full wire reference, every heylook

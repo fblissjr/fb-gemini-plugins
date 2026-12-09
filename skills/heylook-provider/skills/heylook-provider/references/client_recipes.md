@@ -10,10 +10,12 @@ that extracts the code block directly from this markdown file rather than
 copying it (`uv run pytest skills/heylook-provider/tests/`):
 `test_image_recipe.py` runs `prepare_image` on Pillow across PNG/JPEG sizes
 and EXIF orientation, and `test_recipes.py` runs `apply_preset_to_request`,
-`thinking_options`, `plan_embedding_batches`, and URL-encoding assertions.
+`thinking_options`, `plan_embedding_batches`, `pick_ane_embedding_model`,
+`pick_stt_model`, `pick_tts_model`, `build_tts_speech_body`, `warm_cache`,
+and URL-encoding assertions.
 The live-HTTP Python blocks and the TypeScript streaming client match the wire
 contract at the version in SKILL.md's frontmatter (schema-checked against
-`2.0.339`). The `sharp` recipe was not executed; its settings are
+`2.0.356`). The `sharp` recipe was not executed; its settings are
 transcribed from heylook's own frontend.
 
 That test extraction split is not bookkeeping. The Pillow recipe once shipped
@@ -52,7 +54,7 @@ def stream_message(
     model: str,
     messages: list[dict],
     *,
-    system: str | None = None,
+    system: str | list[dict] | None = None,
     api_key: str | None = None,
     on_text=None,
     **sampling,
@@ -689,15 +691,75 @@ it this way:
 from urllib.parse import quote
 
 
-def image_plan(base: str, model: str, sizes: list[tuple[int, int]]) -> list[dict] | None:
-    """Rows of {size, tokens, target}; None when the model is not resident
-    (409: planning never loads a model) -- treat that as "cost unknown"."""
+def image_plan(
+    base: str,
+    model: str,
+    sizes: list[tuple[int, int]],
+    *,
+    max_tokens: int | None = None,
+    api_key: str | None = None,
+) -> list[dict] | None:
+    """Rows of {size, tokens, target, recommended?, recommended_tokens?};
+    None when the model is not resident (409: planning never loads a model)
+    -- treat that as "cost unknown"."""
+    body: dict = {"sizes": [list(s) for s in sizes]}
+    if max_tokens is not None:
+        body["max_tokens"] = max_tokens
+    key = (api_key or os.environ.get("HEYLOOK_API_KEY") or "").strip()
+    hdrs = {"x-api-key": key} if key else {}
     r = httpx.post(f"{base}/v1/models/{quote(model, safe='')}/image-plan",
-                   json={"sizes": [list(s) for s in sizes]}, timeout=30)
+                   json=body, headers=hdrs, timeout=30)
     if r.status_code == 409:
         return None
     r.raise_for_status()
     return r.json()["images"]    # target is null on gguf
+```
+
+## Prefix cache warm (`POST /v1/cache/warm`)
+
+Pre-warm a `[system + system_media]` prefix on session connect (`messages=[]`),
+or overlap visual prefill on Metal with concurrent ANE STT by sending a
+trailing user media turn with `open_final_user_turn=True` (checkpoints
+DeltaNet/recurrent state right after `<|vision_end|>` before `<|im_end|>`):
+
+```python
+import os
+import uuid
+import httpx
+
+
+def warm_cache(
+    base: str,
+    model: str,
+    *,
+    system: str | list[dict] | None = None,
+    messages: list[dict] | None = None,
+    open_final_user_turn: bool = False,
+    thinking: bool | dict | None = None,
+    reasoning_effort: str | None = None,
+    request_id: str | None = None,
+    api_key: str | None = None,
+) -> dict:
+    """Prefill-only cache warm. Identical cached prefixes return processed_tokens=0.
+    Pass request_id so callers can cancel via DELETE /v1/requests/{request_id}."""
+    body: dict = {
+        "model": model,
+        "messages": list(messages or []),
+        "open_final_user_turn": bool(open_final_user_turn),
+    }
+    if system is not None:
+        body["system"] = system
+    if thinking is not None:
+        body["thinking"] = thinking
+    if reasoning_effort is not None:
+        body["reasoning_effort"] = reasoning_effort
+    key = (api_key or os.environ.get("HEYLOOK_API_KEY") or "").strip()
+    hdrs = {"X-Request-ID": request_id or str(uuid.uuid4())}
+    if key:
+        hdrs["x-api-key"] = key
+    r = httpx.post(f"{base}/v1/cache/warm", json=body, headers=hdrs, timeout=60.0)
+    r.raise_for_status()
+    return r.json()
 ```
 
 ## Thinking control
@@ -771,6 +833,25 @@ sizes or media byte ceilings, and budget base64 uploads at ~75% of
 import os
 import uuid
 import httpx
+
+
+def pick_ane_embedding_model(
+    rows: list[dict],
+    *,
+    need_modalities: set[str] = frozenset({"text", "image"}),
+) -> dict | None:
+    """Strictly select a non-evicting CoreAI ANE embedding model (never GPU MLX/gguf)."""
+    for row in rows:
+        caps = set(row.get("capabilities") or [])
+        if "embedding" not in caps:
+            continue
+        engine = row.get("engine") or {}
+        runtime = (engine.get("runtime") or {}).get("value")
+        emb = engine.get("embedding") or {}
+        mods = set(emb.get("modalities") or [])
+        if runtime == "coreai-ane" and emb.get("compute") == "ane" and need_modalities <= mods:
+            return row
+    return None
 
 
 def _item_media_bytes(item: dict) -> int:
@@ -903,6 +984,75 @@ def transcribe_wav(
     return r.json()
 
 
+def pick_tts_model(rows: list[dict], *, prefer_voice_cloning: bool = False) -> dict | None:
+    """Pick the best TTS row from /v1/models.
+
+    Prefers checkpoints combining voice_cloning + tts_instruct + tts_prosody
+    (such as donor-backed Qwen3-TTS CustomVoice 1.7B) so built-in and cloned
+    voices share one resident model with full style and prosody control.
+    """
+    tts = [r for r in rows if "tts" in (r.get("capabilities") or [])]
+    if not tts:
+        return None
+
+    def _rank(row: dict) -> tuple[int, int, int, int, str]:
+        caps = set(row.get("capabilities") or [])
+        has_clone = "voice_cloning" in caps
+        has_instruct = "tts_instruct" in caps
+        has_prosody = "tts_prosody" in caps
+        has_stream = "tts_streaming" in caps
+        if prefer_voice_cloning:
+            # Prefer models supporting BOTH cloning and instruct/prosody over
+            # Base-only, while never letting a clone-less row beat a cloner.
+            return (
+                0 if has_clone else 1,
+                0 if (has_clone and has_instruct and has_prosody) else 1,
+                0 if (has_clone and has_instruct) else 1,
+                0 if has_stream else 1,
+                row["id"],
+            )
+        return (
+            0 if has_prosody else 1,
+            0 if has_instruct else 1,
+            0 if has_clone else 1,
+            0 if has_stream else 1,
+            row["id"],
+        )
+
+    return min(tts, key=_rank)
+
+
+def build_tts_speech_body(
+    model_id: str,
+    text: str,
+    *,
+    voice: str = "default",
+    instruct: str | None = None,
+    prosody: dict[str, float] | None = None,
+    response_format: str = "pcm",
+    stream: bool = True,
+) -> dict:
+    """Build a strict POST /v1/audio/speech payload.
+
+    Omits `instruct` whenever any non-zero `prosody` axis is active so cached
+    text instruct does not fight opposing moods (whisper/stern/sigh); both
+    (voice, instruct) and (voice, null) remain hot in TalkerPrefixCache.
+    """
+    body: dict = {
+        "model": model_id,
+        "input": text,
+        "voice": voice,
+        "response_format": response_format,
+        "stream": stream,
+    }
+    active_prosody = {k: float(v) for k, v in (prosody or {}).items() if float(v) != 0.0}
+    if active_prosody:
+        body["prosody"] = active_prosody
+    elif instruct and instruct.strip():
+        body["instruct"] = instruct.strip()
+    return body
+
+
 def stream_tts_pcm(
     base: str,
     model_id: str,
@@ -910,27 +1060,29 @@ def stream_tts_pcm(
     *,
     voice: str = "default",
     instruct: str | None = None,
+    prosody: dict[str, float] | None = None,
     api_key: str | None = None,
 ) -> Iterator[bytes]:
     """Stream containerless 24 kHz mono int16le PCM from POST /v1/audio/speech.
 
     Body is strict (extra='forbid'); omit instruct unless the row advertises
-    `tts_instruct`. Cancel mid-stream by closing the generator or calling
+    `tts_instruct`, and omit prosody unless it advertises `tts_prosody`.
+    Cancel mid-stream by closing the generator or calling
     DELETE /v1/requests/{request_id}.
     """
     key = (api_key or os.environ.get("HEYLOOK_API_KEY") or "").strip()
     headers = {"X-Request-ID": str(uuid.uuid4())}
     if key:
         headers["x-api-key"] = key
-    body: dict = {
-        "model": model_id,
-        "input": text,
-        "voice": voice,
-        "response_format": "pcm",
-        "stream": True,
-    }
-    if instruct:
-        body["instruct"] = instruct
+    body = build_tts_speech_body(
+        model_id,
+        text,
+        voice=voice,
+        instruct=instruct,
+        prosody=prosody,
+        response_format="pcm",
+        stream=True,
+    )
     with httpx.Client(timeout=httpx.Timeout(None, connect=10.0)) as client:
         with client.stream("POST", f"{base}/v1/audio/speech", json=body, headers=headers) as r:
             r.raise_for_status()

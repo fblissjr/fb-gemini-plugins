@@ -21,27 +21,28 @@ tables below cover every operation it lists.
 
 | Dimension | Direct `POST /v1/messages` | Presets + `/v1/messages` | Conversation Store `/v1/conversations/{id}/generate` |
 |---|---|---|---|
-| **System prompt** | Top-level `system` string (`system_prompt` -> 422) | Preset `system_prompt` copied into `system` (empty/`null` leaves existing prompt alone) | `system_prompt` column on the conversation |
+| **System prompt** | Top-level `system` string or `TextBlock\|ImageBlock` list (`system_prompt` -> 422) | Preset `system_prompt` (+ optional `system_media`) copied into `system` (empty/`null` leaves existing prompt alone) | `system_prompt` + `system_media` columns on the conversation |
 | **Thinking keys** | `thinking` (bool or `{type, budget_tokens}`), `reasoning_effort` | Stored as `enable_thinking` + `thinking_budget_tokens`; client renames to `thinking` | Store keys: `enable_thinking`, `thinking_budget_tokens`, `reasoning_effort` |
 | **Unknown / bad keys** | Refused list -> 422; other unknown keys silently ignored | Stored `params` 422-validated on write; client filters depth before `/v1/messages` | Stored `params` 422-validated on write; one-shot `overrides` silently drops unknown/unsupported keys |
-| **History & media** | Client owns history; base64 or http(s) `url` | Client owns history | Server SQLite (WAL) store; nested `source` only; media relocated to `/media/{media_id}` |
+| **History & media** | Client owns history; `image`/`audio`/`video` (`frames` burst or `base64`/`url`) | Client owns history; portable base64 `system_media` in JSON/ZIP export | Server SQLite (WAL) store; nested `source` only; media relocated to `/media/{media_id}` (HTTP `Range`) & `/system-media/{media_id}` |
 | **Cancel / End thinking** | `DELETE /v1/requests/{id}`, `POST /v1/requests/{id}/reasoning-end`; disconnect stops SSE | Same as `/v1/messages` | `DELETE /v1/conversations/{id}/generate`, `POST .../generate/reasoning-end`; run **outlives** disconnect |
 
 ## Inference
 
 | Route | Purpose |
 |---|---|
-| `POST /v1/messages` | The inference wire (`wire_reference.md`) |
-| `GET /v1/models` | Served models, capabilities, the `engine` object |
-| `GET /v1/capabilities` | Server version, optimizations, Metal info |
-| `POST /v1/models/{id}/load[?warm=true&warm_vision=true]` | Pay a model load up front (chat, embedding, and isolated audio models) |
-| `POST /v1/models/{id}/image-plan` | Tokens and resize target per image size; resident models only (409 otherwise) |
-| `DELETE /v1/requests/{request_id}` | Cancel by `X-Request-ID` across `/v1/messages`, `/v1/embeddings`, and `/v1/audio/*` |
+| `POST /v1/messages` | The inference wire, incl. `system` image blocks and user-turn `video` blocks (`wire_reference.md`) |
+| `POST /v1/cache/warm` | Prefill-only prefix warm (`messages: []` system-only or `open_final_user_turn: true` trailing media warm; cancellable via `DELETE /v1/requests/{id}`) |
+| `GET /v1/models` | Served models, capabilities, the `engine` object (incl. `vision`, `embedding`, `audio`) |
+| `GET /v1/capabilities` | Server version, optimizations, Metal info, endpoint feature flags (`messages.supports_system_media`/`supports_video`, `cache_warm`, `embeddings.supports_coreai_ane`, `audio_*`) |
+| `POST /v1/models/{id}/load[?warm=true&warm_vision=true]` | Pay a model load up front (chat, GPU embedding, and non-evicting audio / `coreai-ane` embedding models) |
+| `POST /v1/models/{id}/image-plan` | Tokens, resize target, and optional `max_tokens` patch-aligned `recommended` dimensions; resident models only (409 otherwise) |
+| `DELETE /v1/requests/{request_id}` | Cancel by `X-Request-ID` across `/v1/messages`, `/v1/cache/warm`, `/v1/embeddings` (incl. `coreai-ane`), and `/v1/audio/*` |
 | `POST /v1/requests/{request_id}/reasoning-end` | Close the open thinking block early, by `X-Request-ID` (`wire_reference.md`) |
-| `POST /v1/embeddings` | One vector per input item, embedding models only (`embeddings.md`) |
+| `POST /v1/embeddings` | One vector per input item across MLX, gguf, and non-evicting `coreai-ane` (`embeddings.md`) |
 | `POST /v1/audio/transcriptions` | Multipart WAV STT on an isolated MLX or CoreAI/CoreML ANE worker (`audio.md`) |
-| `POST /v1/audio/speech` | Streaming containerless PCM16 or WAV TTS on an isolated MLX worker (`audio.md`) |
-| `POST /v1/audio/voices`, `DELETE /v1/audio/voices/{model}/{name}` | Register or delete a server-side named TTS voice with live worker cache invalidation (`audio.md`) |
+| `POST /v1/audio/speech` | Streaming containerless PCM16 or WAV TTS with optional `instruct` and continuous `prosody` steering (`audio.md`) |
+| `POST /v1/audio/voices`, `DELETE /v1/audio/voices/{model}/{name}` | Register or delete a server-side named TTS voice with atomic 3-cache eviction and built-in name guard (`audio.md`) |
 
 ## Conversation store
 
@@ -51,8 +52,8 @@ chat page uses it.
 
 | Route | Purpose |
 |---|---|
-| `GET/POST /v1/conversations` | List `{conversations, total}` (each row includes `generating: bool`, not paged); create (201) from `{title, model_id?, system_prompt?, params?, applied_preset_id?}`, answered with the whole conversation (`id`, `messages: []`, ...) |
-| `GET/PUT/DELETE /v1/conversations/{id}` | Read with messages (`generating: bool` included); patch metadata (`system_prompt`, `params`, `applied_preset_id`, `model_id`, `title`); delete (media included) |
+| `GET/POST /v1/conversations` | List `{conversations, total}` (each row includes `generating: bool`, not paged); create (201) from `{title, model_id?, system_prompt?, system_media?, params?, applied_preset_id?}`, answered with the whole conversation (`id`, `messages: []`, ...) |
+| `GET/PUT/DELETE /v1/conversations/{id}` | Read with messages (`generating: bool` included); patch metadata (`system_prompt`, `system_media`, `params`, `applied_preset_id`, `model_id`, `title`); delete (media included) |
 | `POST /v1/conversations/{id}/clone` | Copy a conversation, media included |
 | `POST /v1/conversations/{id}/messages` | Append a message `{role, content, thinking?}` |
 | `DELETE /v1/conversations/{id}/messages?after={pos}` | Truncate: delete every message after a position |
@@ -61,7 +62,8 @@ chat page uses it.
 | `DELETE /v1/conversations/{id}/generate` | Stop the active generation; the partial persists. 404 when none is active |
 | `POST /v1/conversations/{id}/generate/reasoning-end` | Close the active generation's open thinking block; `{"signalled": 1, "conversation_id"}`, 404 when none is active |
 | `POST /v1/conversations/{id}/prompt` | The exact prompt string generate would feed the model; persists nothing |
-| `GET /v1/conversations/{id}/media/{media_id}` | A stored image or audio blob |
+| `GET /v1/conversations/{id}/media/{media_id}` | A stored image, audio, or video blob (supports HTTP `Range` / `206 Partial Content` / `Accept-Ranges: bytes` for video scrubbing) |
+| `GET /v1/conversations/{id}/system-media/{media_id}` | A stored conversation `system_media` image blob (`Cache-Control: immutable`) |
 
 **What differs from `/v1/messages`:**
 
@@ -136,14 +138,18 @@ chat page uses it.
 
 | Route | Purpose |
 |---|---|
-| `GET/POST /v1/notebooks` | List (content omitted); create |
-| `GET/PUT/DELETE /v1/notebooks/{id}` | Read, patch, delete a plain-text notebook |
-| `GET/POST /v1/presets` | List `{presets, total}` (not paged; there is no route to fetch one preset, so filter the list); create (201; duplicate name 409, blank 400) |
-| `PUT/DELETE /v1/presets/{id}` | Patch, delete |
+| `GET/POST /v1/notebooks` | List (content omitted); create (optional `system_media`) |
+| `GET/PUT/DELETE /v1/notebooks/{id}` | Read, patch (`system_media` sparse-preserved when omitted), delete a plain-text notebook |
+| `GET /v1/notebooks/{id}/system-media/{media_id}` | A stored notebook `system_media` image blob |
+| `GET/POST /v1/presets` | List `{presets, total}` (not paged; there is no route to fetch one preset, so filter the list); create (201; optional `system_media`; duplicate name 409, blank 400) |
+| `PUT/DELETE /v1/presets/{id}` | Patch (omitting `system_media` preserves existing preset images; `[]` clears them), delete |
+| `GET /v1/presets/{id}/system-media/{media_id}` | A stored preset `system_media` image blob |
 
-A preset is a named bundle of `system_prompt` and sampler `params`. The
-**client** expands it: copy `system_prompt` into the request and `params` into
-the sampler fields. Follow the **override-box rule**: a preset whose
+A preset is a named bundle of `system_prompt`, optional `system_media`
+(portable base64 in JSON/ZIP preset export/import), and sampler `params`. The
+**client** expands it: copy `system_prompt` (and `system_media` when the model
+advertises `"system_media"`) into the request's `system` field and `params`
+into the sampler fields. Follow the **override-box rule**: a preset whose
 `system_prompt` is `null` or empty (`""`) makes no claim on the prompt, so
 applying it leaves the caller's or conversation's existing prompt intact rather
 than clearing it. `params` uses the store's key names, so rename exactly
@@ -156,8 +162,11 @@ Recipe: `client_recipes.md`, Expanding a preset. Sent
 unrenamed, `enable_thinking` is a 422 there. The server never applies a preset to a request, and
 `preset` on `/v1/messages` is a 422. A preset stores only the fields it pins,
 so absent fields still fall to the server cascade. `PUT /v1/presets/{id}`
-patches only the top-level fields you send, while a sent `params` object
-**replaces** the stored `params` map wholesale (it is not merged).
+patches only the top-level fields you send (omitting `system_media` preserves
+stored preset images; passing `[]` clears them), while a sent `params` object
+**replaces** the stored `params` map wholesale (it is not merged). Operators can
+declaratively sync presets from `.toml`/`.json`/`.md`/`.zip` files with
+composable `--insert-md` blocks via `heylook presets sync` (`2.0.343+`).
 
 ## Model administration (admin)
 

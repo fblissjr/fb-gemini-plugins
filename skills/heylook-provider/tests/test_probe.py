@@ -710,3 +710,80 @@ class TestEngineColumns:
             assert run(base, "--need", "tts_instruct", "--json") == 0
             tts_json = json.loads(capsys.readouterr().out)
             assert tts_json["matched"] == ["Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16"]
+
+    def test_v2_0_356_system_media_video_coreai_ane_embedding_and_tts_prosody(self, capsys):
+        qwen4_row = {
+            **VISION_ROW,
+            "id": "Qwen4-35B-A3B-MLX-8bit",
+            "capabilities": ["chat", "vision", "system_media", "video", "tools", "thinking"],
+            "engine": {
+                **VISION_ROW["engine"],
+                "vision": {
+                    "supports_system_media": True,
+                    "supports_video": True,
+                    "patch_align_px": 32,
+                    "min_pixels": 65536,
+                    "max_pixels": 16777216,
+                    "native_grid_px": 768,
+                    "temporal_patch_size": 2,
+                    "max_soft_tokens": None,
+                },
+            },
+        }
+        ane_emb_row = {
+            "id": "embeddinggemma-2-ane",
+            "provider": "mlx",
+            "capabilities": ["embedding", "text", "image", "audio"],
+            "engine": {
+                "runtime": fact("coreai-ane"),
+                "context": {"length": fact(2048), "running": fact(None)},
+                "embedding": {
+                    "compute": "ane",
+                    "modalities": ["text", "image", "audio"],
+                    "dimensions": [128, 256, 512, 768],
+                    "native_dimensions": 768,
+                    "max_input_tokens": 2048,
+                    "video_windows": None,
+                    "limits": {"items": 16, "request_media_bytes": 268435456},
+                },
+            },
+        }
+        prosody_tts_row = {
+            "id": "Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16",
+            "provider": "mlx",
+            "capabilities": ["tts", "tts_streaming", "voice_cloning", "tts_instruct", "tts_prosody"],
+            "engine": {
+                "runtime": fact("mlx-audio"),
+                "audio": {
+                    "kind": "tts",
+                    "architecture": "qwen3_tts",
+                    "tts_model_type": "custom_voice",
+                    "speaker_encoder_source": "sidecar",
+                    "supports_ref_audio": True,
+                    "supports_instruct": True,
+                    "supports_prosody": True,
+                    "prosody_source": "sidecar",
+                    "prosody_axes": ["warm", "whisper", "energetic", "urgent", "amused", "tender", "sigh", "stern"],
+                    "builtin_voices": ["aiden", "serena"],
+                    "registered_voices": ["narrator"],
+                    "voices": ["aiden", "serena", "narrator"],
+                },
+            },
+        }
+        caps = {
+            "server_version": "2.0.356",
+            "endpoints": {
+                "messages": {"endpoint": "/v1/messages", "supports_system_media": True, "supports_video": True},
+                "cache_warm": {"endpoint": "/v1/cache/warm", "supports_open_final_user_turn": True},
+                "embeddings": {"endpoint": "/v1/embeddings", "supports_coreai_ane": True},
+            },
+        }
+        with serving(json_routes([qwen4_row, ane_emb_row, prosody_tts_row], caps=caps)) as base:
+            assert run(base, "--need", "system_media", "--need", "video", "--json") == 0
+            assert json.loads(capsys.readouterr().out)["matched"] == ["Qwen4-35B-A3B-MLX-8bit"]
+
+            assert run(base, "--need", "embedding", "--need", "image", "--json") == 0
+            assert json.loads(capsys.readouterr().out)["matched"] == ["embeddinggemma-2-ane"]
+
+            assert run(base, "--need", "voice_cloning", "--need", "tts_prosody", "--json") == 0
+            assert json.loads(capsys.readouterr().out)["matched"] == ["Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16"]

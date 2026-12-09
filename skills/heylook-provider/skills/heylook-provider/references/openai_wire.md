@@ -59,7 +59,7 @@ drops `heylook_progress` and `message_stop.performance`. Use raw `httpx`/`fetch`
 
 | You sent (OpenAI route) | Send now (`/v1/messages`) |
 |---|---|
-| `{"role":"system"}` in `messages` | top-level `system` string |
+| `{"role":"system"}` in `messages` | top-level `system` string (or `[TextBlock \| ImageBlock]` list on `"system_media"` models) |
 | `{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,..."}}` | `{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"..."}}` |
 | `data:` URI | raw base64, no prefix |
 | `{"type":"input_audio","input_audio":{"data":...,"format":...}}` (gguf only) | `{"type":"audio","source":{"type":"base64","media_type":...,"data":...}}` (still gguf only) |
@@ -69,7 +69,7 @@ drops `heylook_progress` and `message_stop.performance`. Use raw `httpx`/`fetch`
 | `X-Request-ID` | unchanged, same cancellation endpoint |
 | `stop` | `stop_sequences` (honoured; `stop_reason: "stop_sequence"`) |
 | `response_format` | `response_format`, same shape |
-| `tools`, `tool_choice` | nothing: a 422, tool use is not built |
+| `tools`, `tool_choice` | Anthropic function-tool shape (`{name, description, input_schema}` + `auto`/`any`/`none`/`{type: "tool", name}`), gated on `"tools"` capability (`2.0.283+`) |
 
 Sampler knobs (`temperature`, `top_p`, `top_k`, `min_p`, `repetition_penalty`,
 `repetition_context_size`, `presence_penalty`, `seed`) keep their names and

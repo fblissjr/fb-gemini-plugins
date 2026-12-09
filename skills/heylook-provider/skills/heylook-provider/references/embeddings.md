@@ -1,8 +1,9 @@
 # Embeddings
 
 `POST /v1/embeddings` is a separate operation from generation: non-streaming,
-one pooled vector per input item, served by embedding models on either engine
-(`mlx` or `gguf`) with one request schema. Shapes are in the running server's
+one pooled vector per input item, served by embedding models across three
+runtimes (`mlx`, `gguf`, or isolated non-evicting `coreai-ane` Apple Neural
+Engine bundles) with one request schema. Shapes are in the running server's
 `/openapi.json`; heylook's own contract is `docs/frontend_v3_spec.md` §4
 ("Embeddings") and `docs/api_integration.md` §10 in the heylook repo.
 
@@ -21,13 +22,14 @@ modalities it takes, with **no `chat`**. So:
 
 | Field | Use |
 |---|---|
-| `modalities` | Block types the model embeds (`text`, `image`, `audio`, `video`) |
+| `modalities` | Block types the model embeds (`text`, `image`, `audio`, `video` — derived from compiled `.mlmodelc` towers on `coreai-ane`) |
+| `compute` | `"ane"` on non-evicting CoreML Apple Neural Engine bundles (`engine.runtime.value == "coreai-ane"`); absent on GPU MLX/gguf rows |
 | `dimensions`, `native_dimensions` | Widths `dimensions` may take; the default width |
-| `max_input_tokens` | The expanded item must fit; nothing is truncated |
+| `max_input_tokens` | The expanded item must fit; nothing is truncated (derived from compiled tower buckets on `coreai-ane`) |
 | `prompts` | Prompt name to prefix, from the checkpoint's sentence-transformers config |
 | `normalization` | `l2` |
 | `video_audio` | `separate_audio_block`: a video embeds frames only |
-| `video_windows` | MLX video models (`null` on gguf): `{max_seconds, sampling, default_sampling}` for windowed video embeddings |
+| `video_windows` | MLX video models (`null` on gguf and single-image ANE bundles without video): `{max_seconds, sampling, default_sampling}` for windowed video embeddings |
 | `limits` | `{items, blocks_per_item, text_chars, media_bytes: {image, audio, video}, request_media_bytes}`, built from the schema the server enforces; read caps here rather than copying them |
 | `load_profile` | gguf only: the context and batch it loads with |
 
@@ -103,12 +105,39 @@ repo): 16 items, 32 blocks per item, 131072 characters per text block, 32 MiB
 decoded per image or audio block, 256 MiB per video block, and 256 MiB of media
 in total.
 
-## Operations
+## Operations & Non-Evicting `coreai-ane` Embeddings
 
-Embeddings share the load and eviction policy and the one generation queue,
-so an embedding call can evict a resident chat model and waits behind a long
-generation. Send a fresh `X-Request-ID`; `DELETE /v1/requests/{id}` cancels,
-and a forward already running may finish first.
+- **GPU embeddings (`mlx`, `gguf`)**: share the LLM load/eviction LRU and the
+  single FIFO generation queue, so calling an MLX or gguf embedding model can
+  evict a resident chat model and waits behind an active generation.
+- **CoreML Apple Neural Engine embeddings (`coreai-ane`, `2.0.350+`)**:
+  identified on `GET /v1/models` by `engine.runtime.value == "coreai-ane"` and
+  `engine.embedding.compute == "ane"` (and advertised via
+  `endpoints.embeddings.supports_coreai_ane` on `GET /v1/capabilities`). These
+  run inside the isolated `CoreAIRouter` (`heylook-coreai-worker`, coexisting
+  with CoreAI ANE STT in one worker without restarting):
+  - **Zero LLM eviction or GPU contention**: `POST /v1/embeddings` and
+    `POST /v1/models/{id}/load?warm=true` bypass `ModelRouter`'s LRU cache and
+    `GenerationGate` completely.
+  - **Strict selector for always-on sidecar workloads**: if your app runs
+    continuous image/text embedding alongside an active LLM, hard-filter on
+    `engine.runtime.value == "coreai-ane"` (and `engine.embedding.compute ==
+    "ane"`) so discovery never accidentally picks an MLX/gguf embedding row and
+    evicts the resident chat model (see `pick_ane_embedding_model` in
+    `client_recipes.md`).
+  - **Capabilities & cancellation**: `coreai-ane` `EmbeddingGemma 2` bundles
+    embed `text`, single `image`, and `audio` (depending on compiled `.mlmodelc`
+    towers on disk; **not** multi-frame video clips). `DELETE /v1/requests/{id}`
+    forwards cancellation to the worker (`499` -> HTTP `409`).
+  - **Keep embedding spaces separated by runtime**: FP16 CoreML ANE towers
+    (e.g. 140-token compact vision bucket) and BF16 MLX/CUDA towers (280-token
+    vision bucket) produce distinct cosine baselines. Key stored vectors and
+    pre-embedded text prototypes by `(model_id, runtime, dimensions)` rather
+    than mixing vectors across runtimes.
+
+Send a fresh `X-Request-ID` on every request; `DELETE /v1/requests/{id}`
+cancels cooperatively across all runtimes, though a forward already executing
+may finish first.
 
 ## Client best practices
 
