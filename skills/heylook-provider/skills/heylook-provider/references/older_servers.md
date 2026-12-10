@@ -385,3 +385,8 @@ the range spans.
   `words_per_sec`), and `POST /v1/embeddings` `VideoWindows` did not accept
   overlapping `stride` or advertise `supports_stride` / `max_windows` (`256`)
   across MLX and CoreAI ANE.
+- **Before 2.0.368** `GET /v1/models` did not advertise `"steering"` or
+  `engine.steering` (`{source, pack, axes, min_weight, max_weight, layers,
+  apply_in_thinking}`), `/v1/messages` and stored `SamplerParams` did not
+  accept per-request multi-axis `steering: dict[str, float]` (`[-2.0, 2.0]`),
+  and `performance.decoding` did not echo `steering`.

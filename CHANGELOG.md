@@ -4,6 +4,13 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.41.0] - 2026-12-09
+
+### Added
+
+- **`heylook-provider` (`v0.27.4` $\rightarrow$ `v0.28.0`, verified against `heylookitsanllm 2.0.368`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/wire_reference.md`](skills/heylook-provider/skills/heylook-provider/references/wire_reference.md), [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md), and [`tests/test_probe.py`](skills/heylook-provider/tests/test_probe.py) to cover `heylookitsanllm 2.0.368` continuous post-prefix multi-axis MLX activation steering: `"steering"` capability and `engine.steering` discovery (`source`, `pack`, `axes`, `min_weight`, `max_weight`, `layers`, `apply_in_thinking`), per-request and stored `steering: dict[str, float]` (`[-2.0, 2.0]`, up to 32 axes, bypassing `<think>` spans by default while preserving `PrefixCacheStore` / APC hits and MTP speculative drafting), `422`/`400` validation boundaries, conversation-store axis filtering, and `performance.decoding.steering` telemetry.
+
 ## [0.40.3] - 2026-12-09
 
 ### Changed

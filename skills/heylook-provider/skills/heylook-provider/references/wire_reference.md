@@ -30,6 +30,7 @@ schema to confirm a bound.
   "presence_penalty":        0.0,   // 0.0 .. 2.0
   "loop_contrast":           0.0,   // 0.0 .. 2.0 (looped-transformer MLX models; disables speculative drafting while active)
   "layer_contrast":          0.0,   // 0.0 .. 2.0 (non-looped MLX DoLa; passthrough inside <think>, disables speculative drafting while active)
+  "steering":                {"warm": 0.6},  // {axis: float} in [-2.0, 2.0] (up to 32 axes on "steering" MLX models; preserves APC & MTP drafting)
   "seed":                    12345,
 
   // ending
@@ -501,7 +502,7 @@ not apply is `null` in both modes.
 | `peak_memory_gb` | MLX only: generation on gguf runs in a subprocess that does not report it |
 | `cache` | `{prompt_tokens, cached_tokens, processed_tokens, outcome, cause, reason, vision_cached_images, vision_total_images}`; `outcome` is `reused`, `miss` or `ineligible`; `vision_cached_images` / `vision_total_images` report per-image/video ViT hits on `b1_runner`; see Multi-turn history and prompt caching for `cause` values |
 | `speculative` | When a drafter ran: `{drafted, accepted, emitted, acceptance_rate, draft_share}`; the two rates are different quantities. MLX drafts too (a sibling drafter folder, nested `<model>/mtp/`, quantized `*-MTP-<quant>` folder since `v2.0.269`, or a `"built-in MTP head"` in the checkpoint's own weights) and reports `accepted`, `emitted` and `draft_share`; `drafted` and `acceptance_rate` are null there, since only gguf knows the drafter's proposals. On MLX `kind == "mtp"` drafters (`v2.0.250`–`v2.0.251`; owned `b1_runner` `SpeculativeSession` since `v2.0.269`, clamping stop tokens before cache commit and persisting stateful drafter KV across turns), `presence_penalty`, `repetition_penalty`, `thinking.budget_tokens`, and non-greedy sampling (via lossless Leviathan rejection sampling since `v2.0.249`) all draft; structured output (`response_format`), logit bias, penalties on non-MTP drafters (`dflash`), and prompts exceeding `draft_max_context` (`v2.0.246`) run undrafted and carry no `performance.speculative` |
-| `decoding` | When decoding modifiers or draft blockers applied (`v2.0.340+`): `{layer_contrast, layer_contrast_ref_layer, loop_contrast, cot_thermostat_scale, weight_patch_scale, draft_blocked}` (`draft_blocked`: `"layer_contrast" | "loop_contrast" | "logits_processor" | "max_context"`) |
+| `decoding` | When decoding modifiers or draft blockers applied (`v2.0.340+`): `{layer_contrast, layer_contrast_ref_layer, loop_contrast, cot_thermostat_scale, weight_patch_scale, steering, draft_blocked}` (`steering` echoes active `{axis: weight}` pairs from `v2.0.368+`; `draft_blocked`: `"layer_contrast" | "loop_contrast" | "logits_processor" | "max_context"`) |
 
 Time to first token is not returned in either mode. On a stream, time the
 first `content_block_delta` yourself; non-streaming it is unobservable.
@@ -512,7 +513,7 @@ Aggregates are at `GET /v1/performance/profile/{1h|6h|24h|7d}`.
 | Code | Condition | Body |
 |---|---|---|
 | 400 | No `model`, or an unknown or disabled one | reason plus available ids in `detail` |
-| 400 | The model refuses the input: generation sent to an embedding model, images to a text-only model, audio to any MLX model, an image on a non-user turn on MLX, an undecodable image, a local file path on MLX, a prompt over the context window, an unoffered `reasoning_effort`, `budget_tokens` on an MLX harmony model, a trailing assistant turn with media the template cannot continue, `response_format` where it is refused (non-streaming; on a stream, see In-band errors) | message in `detail` |
+| 400 | The model refuses the input: generation sent to an embedding model, images to a text-only model, audio to any MLX model, an image on a non-user turn on MLX, an undecodable image, a local file path on MLX, a prompt over the context window, an unoffered `reasoning_effort`, unknown `steering` axis or `steering` on GGUF / non-steering MLX, `budget_tokens` on an MLX harmony model, a trailing assistant turn with media the template cannot continue, `response_format` where it is refused (non-streaming; on a stream, see In-band errors) | message in `detail` |
 | 401 | Server-wide access gate is enabled and `x-api-key` / `Authorization: Bearer` / `heylook_session` cookie is missing or wrong (`{"error":{"code":"auth_required"}}`, plus `WWW-Authenticate: Bearer`), or `X-Heylook-Admin-Token` is missing on an admin route | `detail` + `error.code = "auth_required"` (HTML login page when `Accept: text/html` on non-`/v1/` GET/HEAD) |
 | 403 | Host check (`Host` header is not an IP, `localhost`, one of the machine's own names, or an `allowed_hosts` entry in `heylook.toml`), **or** state-changing `Origin` / `Sec-Fetch-Site` check (`POST`/`PUT`/`PATCH`/`DELETE` or WebSocket with `Sec-Fetch-Site` in `cross-site`/`same-site` or `Origin` not matching `Host` / recognized `X-Forwarded-Host`) | `detail` names `allowed_hosts` fix, or `{"error":{"code":"csrf_rejected"}}` |
 | 409 | A conversation-store write while that conversation is generating | `{"error":{"code":"generation_in_progress"}}`, for a second `generate` and for any message write or conversation delete: restore the user's text and retry after the run ends |
@@ -684,7 +685,10 @@ reported `stop_sequence`. It is indistinguishable from budget exhaustion:
       "image":    null,
       "speculative": { "drafter", "type", "in_force" },
       "decoding": { "mode": { "value": "autoregressive" }, "request_fields": { "value": null } },
-      "steering": null,
+      "steering": { "source": "sidecar", "pack": "steering_axes/model.safetensors",
+                    "axes": ["warm", "concise", "direct", "socratic", "skeptical", "playful"],
+                    "min_weight": -2.0, "max_weight": 2.0, "layers": [20, 22, 24, 26, 28, 30, 32, 33],
+                    "apply_in_thinking": false },
       "embedding": null,
       "audio": null
     } } ] }
@@ -695,7 +699,8 @@ author's description. Gate on the former. Chat capabilities are `chat`,
 `vision`, `system_media`, `video` (MLX video-capable checkpoints only), `audio`
 (gguf only), `tools`, `thinking` (a switch detected in the template in force),
 `reasoning_effort` (a detected depth control), `thinking_budget`,
-`loop_contrast`, and `layer_contrast`.
+`loop_contrast`, `layer_contrast`, and `steering` (MLX models with a resolved
+`heylook_steering_axes_v1` pack).
 An embedding model's row lists `embedding` plus its input modalities (`text`,
 `image`, `audio`, `video`) and no `chat`; its `engine.embedding` is the object
 `embeddings.md` describes (with `engine.runtime.value == "coreai-ane"` and
@@ -711,7 +716,7 @@ The `engine` object has one shape on every engine and answers for unloaded
 models too. `runtime`, `context`, `settings`, `cache`, `decoding` and
 `speculative` hold **facts**, `{value, provenance, source}` (`decoding` and
 `speculative` are `null` on embedding rows): read `.value`
-through one helper rather than at each call site. `thinking`, `vision`,
+through one helper rather than at each call site. `thinking`, `vision`, `steering`,
 `embedding`, and `audio` are plain objects (`null` when not applicable), read
 directly (`client_recipes.md`, Thinking control, gives the `thinking` shape).
 What a client gates on:
@@ -728,6 +733,14 @@ What a client gates on:
   Snap client-side crops/webcam frames to `patch_align_px` and `>= min_pixels`
   to hit MLX's zero-resample fast path, and pad zero-MP4 video frame bursts to
   multiples of `temporal_patch_size`.
+- `engine.steering`: non-null on MLX models advertising `"steering"` in
+  `capabilities` (`{source: "sidecar"|"sibling", pack, axes, min_weight: -2.0,
+  max_weight: 2.0, layers, apply_in_thinking}`). Pass per-request `steering:
+  {axis: float}` (up to 32 axes; near-zero `|w| <= 1e-6` strips out; weights
+  outside `[-2.0, 2.0]` or >32 axes answer `422`; unknown axis or unsupported
+  model answers `400`). Steers strictly during post-prefill decode, bypassing
+  `<think>...</think>` by default, preserving `PrefixCacheStore` / APC hits and
+  full MTP speculative drafting across mid-conversation switches.
 - `engine.settings.metal_keep_alive`: bounded post-activity Metal residency
   keep-alive seconds on both MLX (`HEYLOOK_MLX_METAL_KEEP_ALIVE_S`, default
   `120`) and gguf.
