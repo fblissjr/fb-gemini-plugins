@@ -4,6 +4,13 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.41.3] - 2026-12-10
+
+### Changed
+
+- **`heylook-provider` (`v0.28.2` -> `v0.28.3`, verified against `heylookitsanllm 2.0.379`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/wire_reference.md`](skills/heylook-provider/skills/heylook-provider/references/wire_reference.md), [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), [`references/audio.md`](skills/heylook-provider/skills/heylook-provider/references/audio.md), [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md), and [`README.md`](skills/heylook-provider/README.md) for `heylookitsanllm` `2.0.375`–`2.0.378`: documented preset and admin prefix-snapshot endpoints, `GET /v1/ui/applets`, `/login`'s six exempt static assets and non-redirecting JSON `401` on `/api/*`, `engine.decoding.steering_axes` (`write_site`) and `prefix_snapshot`, updated the top-level `steering` example to `{"entropy": 0.5}`, noted `top_k: 0` on bundled creative presets (`2.0.377`), and recorded the unsteered `CustomVoice`/`VoiceDesign` TTS `max_tokens` EOS guardrail (`2.0.375`).
+
 ## [0.41.2] - 2026-12-10
 
 ### Changed

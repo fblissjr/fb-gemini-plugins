@@ -184,7 +184,10 @@ and CoreAI ANE transcriptions (`409` / `499`).
     `(voice, null)` for prosody-steered turns stay hot simultaneously.
   - Optional bounded knobs: `language`, `temperature` (`0.05..2.0`), `top_p`
     (`0.05..1.0`), `repetition_penalty` (`1.0..3.0`), `streaming_interval`
-    (`0.08..2.0` s; default `0.16` s).
+    (`0.08..2.0` s; default `0.16` s). Both prosody-steered and unsteered
+    `CustomVoice` / `VoiceDesign` runs apply a text-scaled `max_tokens` EOS
+    guardrail (`2.0.373` / `2.0.375`) to prevent trailing stalls on short
+    clauses.
 - **Barge-in cancellation**: hanging up or calling `DELETE /v1/requests/{id}`
   cancels synthesis cleanly between codec frames.
 

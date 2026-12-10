@@ -30,7 +30,7 @@ schema to confirm a bound.
   "presence_penalty":        0.0,   // 0.0 .. 2.0
   "loop_contrast":           0.0,   // 0.0 .. 2.0 (looped-transformer MLX models; disables speculative drafting while active)
   "layer_contrast":          0.0,   // 0.0 .. 2.0 (non-looped MLX DoLa; passthrough inside <think>, disables speculative drafting while active)
-  "steering":                {"warm": 0.6},  // {axis: float} in [-2.0, 2.0] (up to 32 axes on "steering" MLX models; preserves APC & MTP drafting)
+  "steering":                {"entropy": 0.5},  // {axis: float} in [-2.0, 2.0] (up to 32 axes on "steering" MLX models; preserves APC & MTP drafting)
   "seed":                    12345,
 
   // ending
@@ -514,7 +514,7 @@ Aggregates are at `GET /v1/performance/profile/{1h|6h|24h|7d}`.
 |---|---|---|
 | 400 | No `model`, or an unknown or disabled one | reason plus available ids in `detail` |
 | 400 | The model refuses the input: generation sent to an embedding model, images to a text-only model, audio to any MLX model, an image on a non-user turn on MLX, an undecodable image, a local file path on MLX, a prompt over the context window, an unoffered `reasoning_effort`, unknown `steering` axis or `steering` on GGUF / non-steering MLX, `budget_tokens` on an MLX harmony model, a trailing assistant turn with media the template cannot continue, `response_format` where it is refused (non-streaming; on a stream, see In-band errors) | message in `detail` |
-| 401 | Server-wide access gate is enabled and `x-api-key` / `Authorization: Bearer` / `heylook_session` cookie is missing or wrong (`{"error":{"code":"auth_required"}}`, plus `WWW-Authenticate: Bearer`), or `X-Heylook-Admin-Token` is missing on an admin route | `detail` + `error.code = "auth_required"` (HTML login page when `Accept: text/html` on non-`/v1/` GET/HEAD) |
+| 401 | Server-wide access gate is enabled and `x-api-key` / `Authorization: Bearer` / `heylook_session` cookie is missing or wrong (`{"error":{"code":"auth_required"}}`, plus `WWW-Authenticate: Bearer`), or `X-Heylook-Admin-Token` is missing on an admin route | `detail` + `error.code = "auth_required"` (HTML login page when `Accept: text/html` on non-`/v1/` and non-`/api/` GET/HEAD) |
 | 403 | Host check (`Host` header is not an IP, `localhost`, one of the machine's own names, or an `allowed_hosts` entry in `heylook.toml`), **or** state-changing `Origin` / `Sec-Fetch-Site` check (`POST`/`PUT`/`PATCH`/`DELETE` or WebSocket with `Sec-Fetch-Site` in `cross-site`/`same-site` or `Origin` not matching `Host` / recognized `X-Forwarded-Host`) | `detail` names `allowed_hosts` fix, or `{"error":{"code":"csrf_rejected"}}` |
 | 409 | A conversation-store write while that conversation is generating | `{"error":{"code":"generation_in_progress"}}`, for a second `generate` and for any message write or conversation delete: restore the user's text and retry after the run ends |
 | 422 | Body failed validation: a refused field (table above), an out-of-range value, a media block with no payload | FastAPI validation detail |
@@ -534,8 +534,9 @@ which `/v1/admin/config` reads and writes), one pure ASGI gate
 streaming response with **zero source-IP exemptions** (reverse proxies and
 `tailscale serve` forward external clients from LAN IPs and `127.0.0.1`). Only
 `GET/HEAD /health` (`{"status": "ok"}`), `GET/HEAD/POST /login`, and `/login`'s
-four static assets (`/css/app.css`, `/js/login.js`, `/icon.svg`, `/favicon.ico`)
-are unauthenticated. If a key file has group/other permission bits set or is
+six static assets (`/css/tokens.css`, `/css/primitives.css`, `/css/app.css`,
+`/js/login.js`, `/icon.svg`, `/favicon.ico`) are unauthenticated. `/v1/*` and
+`/api/*` always return JSON `401` (never an HTML redirect to `/login`). If a key file has group/other permission bits set or is
 empty, the gate fails closed with `503` (`error.code = "auth_misconfigured"`).
 `heylookllm key [status|create|clear]` manages the plain mode-`0600`
 `<HOME>/.heylook/api_key` file directly (`create` refuses to overwrite an
@@ -749,7 +750,9 @@ What a client gates on:
   every sampler field — hide a control whose field is not listed), and for
   loaded autoregressive MLX models `runner.value` (`"b1_runner"` for heylook's
   thin `B=1` runner, or `"batch_generator"` with the fallback blocker reason in
-  `source`). Distributed MLX pipeline configs also populate `engine.decoding.pipeline`.
+  `source`), plus optional `steering_axes` (noting `write_site` when non-default,
+  e.g. `pre_gr_write_attn` on Qwen4 EGV packs), `cot_thermostat`, and
+  `prefix_snapshot`. Distributed MLX pipeline configs also populate `engine.decoding.pipeline`.
 - `engine.cache`: prompt-cache profile as Facts. On MLX: `reuse_mode`
   (`"cow_prefix"` / `"cow_prefix_recurrent"` when `b1_runner` is active;
   `"checkpoints"` / `"blocks"` on `BatchGenerator` fallback), `image_reuse`

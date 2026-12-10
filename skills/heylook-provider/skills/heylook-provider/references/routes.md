@@ -155,6 +155,9 @@ chat page uses it.
 | `GET/POST /v1/presets` | List `{presets, total}` (not paged; there is no route to fetch one preset, so filter the list); create (201; optional `system_media`; duplicate name 409, blank 400) |
 | `PUT/DELETE /v1/presets/{id}` | Patch (omitting `system_media` preserves existing preset images; `[]` clears them), delete |
 | `GET /v1/presets/{id}/system-media/{media_id}` | A stored preset `system_media` image blob |
+| `GET /v1/presets/snapshots` | List managed disk prefix snapshots cached for presets (reads safetensors headers only) |
+| `POST/DELETE /v1/presets/{id}/snapshot` | Warm and save a preset's system-prompt prefix snapshot on the loaded MLX model (409 if not loaded), or delete its managed snapshot(s) |
+| `POST /v1/presets/{id}/snapshot/load` | Preload an existing managed prefix snapshot for `(preset_id, model_id)` into the currently loaded MLX model's prefix cache (409 if not loaded) |
 
 A preset is a named bundle of `system_prompt`, optional `system_media`
 (portable base64 in JSON/ZIP preset export/import), and sampler `params`. The
@@ -179,7 +182,8 @@ stored preset images; passing `[]` clears them), while a sent `params` object
 `.toml`/`.json`/`.md`/`.zip` files (or restore bundled settings-only starter
 presets via `--bundled`) with composable `--insert-md` blocks via `heylook
 presets sync` (`2.0.343+`; `--bundled` in `2.0.357+`; `system_media` +
-`--sync-params` vs `--reset-params` in `2.0.362+`).
+`--sync-params` vs `--reset-params` in `2.0.362+`; bundled creative presets pin
+`top_k: 0` from `2.0.377+` so `min_p` / vendor sampling is not clipped).
 
 ## Model administration (admin)
 
@@ -191,6 +195,7 @@ presets sync` (`2.0.343+`; `--bundled` in `2.0.357+`; `system_media` +
 | `GET/PUT /v1/admin/models/scan-config` | The folders models are discovered from |
 | `POST /v1/admin/models/{id}/fit` | Whether it fits memory, with optional candidate edits |
 | `GET /v1/admin/models/{id}/status` | Loaded state, memory, context use, requests active and queued |
+| `POST /v1/admin/models/{id}/prefix-snapshot` | Export the most recently cached prefix from a loaded MLX model to a `heylook_prefix_snapshot_v1` `.safetensors` file (409 if not loaded) |
 | `POST /v1/admin/models/{id}/unload` | Unload (409 while it is generating) |
 | `POST /v1/admin/models/{id}/reload[?warm=true]` | Unload then load (and optionally warm) as one operation; optional JSON body `{ctx_size, flash_attn}` |
 | `GET/PUT/DELETE /v1/admin/models/{id}/chat-template` | Read, override (`chat_template.heylook.jinja`) or reset the chat template in force; gguf reads also report `engine_gaps` (static scan for Python methods `llama-server` lacks) |
@@ -214,3 +219,4 @@ field (`server_binary`, `extra_args`, `chat_template_path`, `rpc`,
 | `GET /v1/system/metrics` | RAM, loaded models, per-model memory; unknown readings are null |
 | `GET /v1/performance/profile/{1h\|6h\|24h\|7d}` | Aggregated timing by phase |
 | `POST /v1/telemetry/events` | heylook's own frontend events; not for integrations |
+| `GET /v1/ui/applets` | Discover validated frontend applet manifests under `/applets/` (`2.0.378+`); for the bundled web shell, not external integrations |

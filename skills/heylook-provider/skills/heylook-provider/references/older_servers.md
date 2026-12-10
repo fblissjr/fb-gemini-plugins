@@ -397,3 +397,15 @@ the range spans.
   prefill delta on `tts_eos` with `frames_per_text_token = 3.2` and no
   text-scaled `max_tokens` safety cap (which could stretch short clauses under
   stacked `amused` + `warm` / `energetic` on sensitive voices like `ryan`).
+- **Before 2.0.375** unsteered `CustomVoice` / `VoiceDesign` TTS runs did not
+  share the text-scaled `max_tokens` EOS guardrail added for prosody-steered
+  runs in `2.0.373`.
+- **Before 2.0.376** `heylook_steering_axes_v1` only supported `post_layer`
+  injection (no `pre_gr_write_attn` write site for Qwen4 EGV packs), and
+  `DecodingInfo` still carried the retired `weight_patch_scale` field.
+- **Before 2.0.377** the 10 bundled creative presets pinned a positive `top_k`
+  instead of `top_k: 0`.
+- **Before 2.0.378** `GET /v1/ui/applets` did not exist, `/login` exempted four
+  static assets instead of six (before `/css/tokens.css` and
+  `/css/primitives.css`), and browser `Accept: text/html` requests to `/api/*`
+  could receive an HTML login redirect instead of JSON `401`.
