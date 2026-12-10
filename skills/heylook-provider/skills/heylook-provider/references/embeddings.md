@@ -63,7 +63,8 @@ Pick prompt names, widths, and limits from this object, never from an example.
   `{"seconds": N, "stride": S, "sampling": "fps" | "content"}`) to its video
   block. `seconds` omitted defaults to `video_windows.max_seconds` (32 s on MLX
   EmbeddingGemma 2; clamped to the compiled text bucket on CoreAI ANE, e.g.
-  6.0 s at 1024 tokens or 3.0 s at 512 tokens); passing `seconds >
+  13.0 s at 2048 tokens on `2.0.372+` multi-function bundles, 6.0 s at 1024, or
+  3.0 s at 512); passing `seconds >
   video_windows.max_seconds` is a `400`. `stride` (`2.0.363+`, strict finite
   number `> 0`, non-boolean; `<= 0` or bool is a `422`) defaults to `seconds`
   (non-overlapping) and advances sliding windows without emitting a redundant
@@ -136,9 +137,12 @@ in total.
   - **Capabilities & cancellation**: `coreai-ane` `EmbeddingGemma 2` bundles
     embed `text`, `image`, `video` (including sliding `video_windows` with
     `stride` and `max_windows: 256` on `2.0.363+`, clamped to the compiled ANE
-    text bucket's `max_seconds`), and `audio` depending on compiled `.mlmodelc`
-    towers on disk. `DELETE /v1/requests/{id}` forwards cancellation to the
-    worker (`499` -> HTTP `409`).
+    text bucket's `max_seconds` — up to `2048` tokens / `13.0` s on `2.0.372+`
+    multi-function `seq_128..seq_2048` bundles), and `audio` depending on
+    compiled `.mlmodelc` towers on disk. Read `max_input_tokens` and
+    `video_windows.max_seconds` dynamically from `/v1/models` rather than
+    hardcoding legacy `512` / `3.0` limits. `DELETE /v1/requests/{id}` forwards
+    cancellation to the worker (`499` -> HTTP `409`).
   - **Keep embedding spaces separated by runtime**: FP16 CoreML ANE towers
     (e.g. 140-token compact vision bucket) and BF16 MLX/CUDA towers (280-token
     vision bucket) produce distinct cosine baselines. Key stored vectors and

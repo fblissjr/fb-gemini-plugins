@@ -390,3 +390,11 @@ the range spans.
   apply_in_thinking}`), `/v1/messages` and stored `SamplerParams` did not
   accept per-request multi-axis `steering: dict[str, float]` (`[-2.0, 2.0]`),
   and `performance.decoding` did not echo `steering`.
+- **Before 2.0.372** CoreML ANE `EmbeddingGemma 2` text towers used a single
+  fixed sequence bucket (e.g. `512` tokens / `3.0` s `video_windows.max_seconds`)
+  rather than multi-function `seq_128..seq_2048` routing (`max_input_tokens:
+  2048`, `video_windows.max_seconds: 13.0`).
+- **Before 2.0.373** `POST /v1/audio/speech` with `prosody` applied a `0.25`
+  prefill delta on `tts_eos` with `frames_per_text_token = 3.2` and no
+  text-scaled `max_tokens` safety cap (which could stretch short clauses under
+  stacked `amused` + `warm` / `energetic` on sensitive voices like `ryan`).

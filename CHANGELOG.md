@@ -4,6 +4,13 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.41.1] - 2026-12-09
+
+### Changed
+
+- **`heylook-provider` (`v0.28.0` $\rightarrow$ `v0.28.1`, verified against `heylookitsanllm 2.0.373`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/embeddings.md`](skills/heylook-provider/skills/heylook-provider/references/embeddings.md), and [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md) for `heylookitsanllm` `2.0.372`–`2.0.373`: multi-function CoreML ANE `EmbeddingGemma 2` `seq_128..seq_2048` routing (`max_input_tokens: 2048`, `video_windows.max_seconds: 13.0` — read dynamically rather than hardcoding legacy `512` / `3.0` clamps) and `2.0.373` TTS `prosody` `tts_eos` / `max_tokens` duration hardening.
+
 ## [0.41.0] - 2026-12-09
 
 ### Added
