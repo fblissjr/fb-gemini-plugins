@@ -4,6 +4,13 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.40.3] - 2026-12-09
+
+### Changed
+
+- **`heylook-provider` (`v0.27.3` $\rightarrow$ `v0.27.4`, verified against `heylookitsanllm 2.0.366`)**:
+  - Added the **Parallel residency pools & workload placement** matrix (`ModelRouter` Metal, `AudioRouter` isolated Metal sidecar, `CoreAIRouter` Apple Neural Engine) to [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md) matching `heylookitsanllm` `docs/api_integration.md` §12, and bumped `metadata.verified_against` in [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md).
+
 ## [0.40.2] - 2026-12-09
 
 ### Changed

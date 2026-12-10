@@ -27,6 +27,18 @@ tables below cover every operation it lists.
 | **History & media** | Client owns history; `image`/`audio`/`video` (`frames` burst or `base64`/`url`) | Client owns history; portable base64 `system_media` in JSON/ZIP export | Server SQLite (WAL) store; nested `source` only; media relocated to `/media/{media_id}` (HTTP `Range`) & `/system-media/{media_id}` |
 | **Cancel / End thinking** | `DELETE /v1/requests/{id}`, `POST /v1/requests/{id}/reasoning-end`; disconnect stops SSE | Same as `/v1/messages` | `DELETE /v1/conversations/{id}/generate`, `POST .../generate/reasoning-end`; run **outlives** disconnect |
 
+## Parallel residency pools & workload placement
+
+heylook separates models into **three independent residency pools** that never
+evict one another and execute concurrently across process and accelerator
+boundaries (`docs/api_integration.md` §12):
+
+| Pool | `/v1/models` discriminator | Capacity | Concurrency & placement |
+|---|---|---|---|
+| **Main GPU (`ModelRouter`)** | `chat` LLMs and GPU embeddings (`mlx-vlm`, `llama.cpp`) | `max_loaded_models` (default `1`) | Serialized behind one FIFO `GenerationGate`; switching `mlx` <-> `gguf` evicts the other family. Keep background embeddings off this pool during live chat (otherwise a GPU embedding call evicts the resident LLM). |
+| **MLX Audio sidecar (`AudioRouter`)** | `engine.runtime.value == "mlx-audio"` (streaming TTS / MLX STT) | Multi-model until unloaded | Separate OS process & Metal queue — streams TTS concurrently with LLM decoding; internal calls serialize behind one worker lock. Unify built-in + cloned voices on one donor-backed `CustomVoice` model (`voice_cloning` + `tts_instruct` + `tts_prosody`). |
+| **CoreAI ANE sidecar (`CoreAIRouter`)** | `engine.runtime.value == "coreai-ane"` (`compute == "ane"` STT & embeddings) | `4` co-resident models | Separate **Apple Neural Engine** silicon — zero Metal contention and zero LLM eviction. Prefer ANE STT over MLX STT so transcription + CPU `acoustics` overlap Metal `POST /v1/cache/warm` (`open_final_user_turn: true`) and never contend with TTS; pause/cancel background ANE embeds during active STT. |
+
 ## Inference
 
 | Route | Purpose |
