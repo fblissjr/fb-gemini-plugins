@@ -4,6 +4,13 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.41.2] - 2026-12-10
+
+### Changed
+
+- **`heylook-provider` (`v0.28.1` -> `v0.28.2`, verified against `heylookitsanllm 2.0.376`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/wire_reference.md`](skills/heylook-provider/skills/heylook-provider/references/wire_reference.md), and [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md) for `heylookitsanllm 2.0.376`: removed retired `weight_patch` / `weight_patch_scale` references (`DecodingInfo` no longer emits `weight_patch_scale`), and updated `engine.steering` example axes to `["entropy", "anti_loop", "brevity"]` matching pre-`GR Write` EGV packs.
+
 ## [0.41.1] - 2026-12-09
 
 ### Changed

@@ -319,7 +319,7 @@ the range spans.
   recognition (`coreai_cohere_asr_v2`).
 - **Before 2.0.340** `performance.decoding` (`DecodingInfo`: `layer_contrast`,
   `layer_contrast_ref_layer`, `loop_contrast`, `cot_thermostat_scale`,
-  `weight_patch_scale`, `draft_blocked`) did not exist.
+  `draft_blocked`) did not exist.
 - **Before 2.0.341** Qwen3-TTS `CustomVoice` and `VoiceDesign` had no
   `TalkerPrefixCache` (capacity raised from `32` to `96` in **2.0.342**), no
   compiled 15-step code predictor, and no eager 1-frame chunk-1 streaming.
@@ -369,8 +369,7 @@ the range spans.
   `QSAKVCache` indexer-key restoration.
 - **Before 2.0.356** `layer_contrast` (DoLa) also contrasted inside open
   `<think>...</think>` reasoning spans rather than passing through until
-  visible answer tokens, and load-time `weight_patch` refused affine-quantized
-  linear weights even with opt-in `allow_quantized = "true"`.
+  visible answer tokens.
 - **Before 2.0.357** `heylook presets sync|import --bundled` (13 bundled
   settings-only starter presets) did not exist.
 - **Before 2.0.358** `POST /v1/audio/speech` did not emit the

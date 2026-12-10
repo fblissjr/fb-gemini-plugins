@@ -502,7 +502,7 @@ not apply is `null` in both modes.
 | `peak_memory_gb` | MLX only: generation on gguf runs in a subprocess that does not report it |
 | `cache` | `{prompt_tokens, cached_tokens, processed_tokens, outcome, cause, reason, vision_cached_images, vision_total_images}`; `outcome` is `reused`, `miss` or `ineligible`; `vision_cached_images` / `vision_total_images` report per-image/video ViT hits on `b1_runner`; see Multi-turn history and prompt caching for `cause` values |
 | `speculative` | When a drafter ran: `{drafted, accepted, emitted, acceptance_rate, draft_share}`; the two rates are different quantities. MLX drafts too (a sibling drafter folder, nested `<model>/mtp/`, quantized `*-MTP-<quant>` folder since `v2.0.269`, or a `"built-in MTP head"` in the checkpoint's own weights) and reports `accepted`, `emitted` and `draft_share`; `drafted` and `acceptance_rate` are null there, since only gguf knows the drafter's proposals. On MLX `kind == "mtp"` drafters (`v2.0.250`–`v2.0.251`; owned `b1_runner` `SpeculativeSession` since `v2.0.269`, clamping stop tokens before cache commit and persisting stateful drafter KV across turns), `presence_penalty`, `repetition_penalty`, `thinking.budget_tokens`, and non-greedy sampling (via lossless Leviathan rejection sampling since `v2.0.249`) all draft; structured output (`response_format`), logit bias, penalties on non-MTP drafters (`dflash`), and prompts exceeding `draft_max_context` (`v2.0.246`) run undrafted and carry no `performance.speculative` |
-| `decoding` | When decoding modifiers or draft blockers applied (`v2.0.340+`): `{layer_contrast, layer_contrast_ref_layer, loop_contrast, cot_thermostat_scale, weight_patch_scale, steering, draft_blocked}` (`steering` echoes active `{axis: weight}` pairs from `v2.0.368+`; `draft_blocked`: `"layer_contrast" | "loop_contrast" | "logits_processor" | "max_context"`) |
+| `decoding` | When decoding modifiers or draft blockers applied (`v2.0.340+`): `{layer_contrast, layer_contrast_ref_layer, loop_contrast, cot_thermostat_scale, steering, draft_blocked}` (`steering` echoes active `{axis: weight}` pairs from `v2.0.368+`; `draft_blocked`: `"layer_contrast" | "loop_contrast" | "logits_processor" | "max_context"`) |
 
 Time to first token is not returned in either mode. On a stream, time the
 first `content_block_delta` yourself; non-streaming it is unobservable.
@@ -686,8 +686,8 @@ reported `stop_sequence`. It is indistinguishable from budget exhaustion:
       "speculative": { "drafter", "type", "in_force" },
       "decoding": { "mode": { "value": "autoregressive" }, "request_fields": { "value": null } },
       "steering": { "source": "sidecar", "pack": "steering_axes/model.safetensors",
-                    "axes": ["warm", "concise", "direct", "socratic", "skeptical", "playful"],
-                    "min_weight": -2.0, "max_weight": 2.0, "layers": [20, 22, 24, 26, 28, 30, 32, 33],
+                    "axes": ["entropy", "anti_loop", "brevity"],
+                    "min_weight": -2.0, "max_weight": 2.0, "layers": [27],
                     "apply_in_thinking": false },
       "embedding": null,
       "audio": null
