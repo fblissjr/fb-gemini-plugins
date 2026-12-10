@@ -212,6 +212,8 @@ the range spans.
 - **2.0.40** removed `/v1/hidden_states*` and the old mean-pooling
   `/v1/embeddings`; the current `/v1/embeddings` (`embeddings.md`) is a
   different operation that arrived with 2.0.204 (see Capability gating).
+- **2.0.364** removed `/v1/notebooks` (and `#/notebook`) and narrowed
+  `POST /v1/data/clear` to return `{conversations_deleted}` only.
 
 ## Cancellation and request ids
 

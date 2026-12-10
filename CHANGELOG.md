@@ -4,6 +4,13 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.40.2] - 2026-12-09
+
+### Changed
+
+- **`heylook-provider` (`v0.27.2` $\rightarrow$ `v0.27.3`, verified against `heylookitsanllm 2.0.364`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), and [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md) to reflect the `2.0.364` retirement of `/v1/notebooks` and narrowing of `POST /v1/data/clear` to `{conversations_deleted}`.
+
 ## [0.40.1] - 2026-12-09
 
 ### Changed

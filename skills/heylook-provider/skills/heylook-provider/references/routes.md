@@ -113,7 +113,7 @@ chat page uses it.
 - **Unknown fields are ignored, not refused.** Unlike `/v1/messages`, this
   route has no 422 for retired fields.
 - **A stored `params` bag is validated on write, and a bad one is a 422.** This
-  covers conversations, notebooks and presets, create and update, with the same
+  covers conversations and presets, create and update, with the same
   key names and ranges as above. An unknown key or a bad value (`top_p: "high"`)
   is a 422 naming it, and a `null` is not stored. It is the opposite of
   `overrides` on `generate`, which drops unknown keys silently.
@@ -134,13 +134,10 @@ chat page uses it.
   template. 409 when the model is not resident: a preview never loads one.
   On MLX images in history are not rendered into it.
 
-## Notebooks and presets
+## Presets
 
 | Route | Purpose |
 |---|---|
-| `GET/POST /v1/notebooks` | List (content omitted); create (optional `system_media`) |
-| `GET/PUT/DELETE /v1/notebooks/{id}` | Read, patch (`system_media` sparse-preserved when omitted), delete a plain-text notebook |
-| `GET /v1/notebooks/{id}/system-media/{media_id}` | A stored notebook `system_media` image blob |
 | `GET/POST /v1/presets` | List `{presets, total}` (not paged; there is no route to fetch one preset, so filter the list); create (201; optional `system_media`; duplicate name 409, blank 400) |
 | `PUT/DELETE /v1/presets/{id}` | Patch (omitting `system_media` preserves existing preset images; `[]` clears them), delete |
 | `GET /v1/presets/{id}/system-media/{media_id}` | A stored preset `system_media` image blob |
@@ -199,7 +196,7 @@ field (`server_binary`, `extra_args`, `chat_template_path`, `rpc`,
 | `GET/HEAD /health` | Unauthenticated liveness check returning only `{"status": "ok"}` (exempt from the access gate; reveals no version, hardware, or models) |
 | `GET/HEAD/POST /login`, `POST /logout` | Browser session sign-in (`heylook_session` cookie; per-peer 10/60s `429` rate limit + safe same-origin `?next=`) and server-side session revocation (`include_in_schema=False`; API clients send `x-api-key` or `Authorization: Bearer` directly instead) |
 | `POST /v1/cache/clear` (admin) | Clear prompt and vision caches for one model or all |
-| `POST /v1/data/clear` (admin) | Delete every conversation, message and notebook. Presets survive |
+| `POST /v1/data/clear` (admin) | Delete every conversation and message (`{conversations_deleted}`). Presets survive |
 | `GET /v1/system/metrics` | RAM, loaded models, per-model memory; unknown readings are null |
 | `GET /v1/performance/profile/{1h\|6h\|24h\|7d}` | Aggregated timing by phase |
 | `POST /v1/telemetry/events` | heylook's own frontend events; not for integrations |
