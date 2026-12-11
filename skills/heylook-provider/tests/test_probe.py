@@ -744,12 +744,18 @@ class TestEngineColumns:
                     "native_dimensions": 768,
                     "max_input_tokens": 1024,
                     "video_windows": {
-                        "max_seconds": 6.0,
+                        "max_seconds": 13.0,
                         "sampling": ["fps", "content"],
                         "default_sampling": "fps",
                         "supports_stride": True,
                         "max_windows": 256,
                     },
+                    "audio_windows": {
+                        "max_seconds": 30.0,
+                        "supports_stride": True,
+                        "max_windows": 256,
+                    },
+                    "vision_tokens": [140, 280],
                     "limits": {"items": 16, "request_media_bytes": 268435456},
                 },
             },
@@ -792,9 +798,12 @@ class TestEngineColumns:
             assert run(base, "--need", "embedding", "--need", "video", "--json") == 0
             emb_payload = json.loads(capsys.readouterr().out)
             assert emb_payload["matched"] == ["embeddinggemma-2-ane"]
-            ane_vw = next(m for m in emb_payload["models"] if m["id"] == "embeddinggemma-2-ane")["engine"]["embedding"]["video_windows"]
+            ane_emb = next(m for m in emb_payload["models"] if m["id"] == "embeddinggemma-2-ane")["engine"]["embedding"]
+            ane_vw = ane_emb["video_windows"]
             assert ane_vw["supports_stride"] is True
             assert ane_vw["max_windows"] == 256
+            assert ane_emb["audio_windows"] == {"max_seconds": 30.0, "supports_stride": True, "max_windows": 256}
+            assert ane_emb["vision_tokens"] == [140, 280]
 
             assert run(base, "--need", "voice_cloning", "--need", "tts_prosody", "--json") == 0
             assert json.loads(capsys.readouterr().out)["matched"] == ["Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16"]

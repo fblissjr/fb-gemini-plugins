@@ -125,7 +125,7 @@ interchangeable. The server stores neither inputs nor vectors.
 | 400 | A chat model sent here (`Model does not support embeddings`); a modality, width, `vision_tokens`, prompt name or `windows` (on gguf, `seconds > max_seconds`, or window count exceeding `max_windows` = 256) the model does not offer; undecodable media; input over the context |
 | 409 | Cancelled cooperatively |
 | 422 | Schema violation, including any extra field, bool/non-positive `vision_tokens`, non-positive/boolean `windows.seconds` or `windows.stride`, `sampling` on audio `windows`, `windows` on an image/text block, or a windowed media item with other blocks |
-| 503 | Queue full (`error.code = "model_overloaded"` + `Retry-After`), transient Metal/ANE OOM (best-effort MLX cache clear + `Retry-After`), or key file misconfigured (`error.code = "auth_misconfigured"`, do not retry) |
+| 503 | Queue full (`error.code = "model_overloaded"` + `Retry-After`), transient Metal/ANE OOM (MLX clears its cache on the worker; ANE returns `503` without touching MLX; both send `Retry-After`), or key file misconfigured (`error.code = "auth_misconfigured"`, do not retry) |
 | 500 | Backend failure |
 
 A failure is atomic: no partial result.
@@ -164,11 +164,15 @@ in total.
     `video_windows.max_seconds` dynamically from `/v1/models` rather than
     hardcoding legacy `512` / `3.0` limits. `DELETE /v1/requests/{id}` forwards
     cancellation to the worker (`499` -> HTTP `409`).
-  - **Keep embedding spaces separated by runtime**: FP16 CoreML ANE towers
-    (e.g. 140-token compact vision bucket) and BF16 MLX/CUDA towers (280-token
-    vision bucket) produce distinct cosine baselines. Key stored vectors and
-    pre-embedded text prototypes by `(model_id, runtime, dimensions)` rather
-    than mixing vectors across runtimes.
+  - **Cross-runtime alignment (`vision_tokens`):** Leaving `vision_tokens` unset
+    lets compact `<= 672px` images run in ANE's `140`-token bucket while MLX/GPU
+    defaults to `280` tokens (`~0.977` cosine). Pinning a shared `vision_tokens`
+    budget (e.g. `140` or `280`, chosen from the intersection of both hosts'
+    `engine.embedding.vision_tokens`) brings FP16 CoreML ANE and BF16 MLX/CUDA
+    into the same cosine space across text, image, and audio (`0.994–0.9999`),
+    making heterogeneous failover interchangeable; when mixing defaults or
+    unmatched budgets, key stored vectors by `(model_id, runtime, dimensions,
+    vision_tokens)`.
 
 Send a fresh `X-Request-ID` on every request; `DELETE /v1/requests/{id}`
 cancels cooperatively across all runtimes, though a forward already executing

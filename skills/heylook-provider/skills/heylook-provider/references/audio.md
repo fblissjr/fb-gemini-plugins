@@ -49,12 +49,12 @@ embedding models) and **never** list `chat` in `capabilities`:
 | `sample_rate`, `channels` | Native sample rate (16000 STT, 24000 TTS) and channel count (`1`) |
 | `supported_formats` | `["wav"]` (STT) or `["pcm", "wav"]` (TTS) |
 | `supports_streaming_pcm` | Whether `stream: true` + `response_format: "pcm"` is supported |
-| `supports_ref_audio` | Whether inline `ref_audio` cloning and `/v1/audio/voices` uploads are supported |
+| `supports_ref_audio` | Whether inline `ref_audio` cloning and `/v1/audio/voices` uploads are supported (once loaded, reports whether the runtime overlay / speaker encoder graft actually bound — `2.0.411+`) |
 | `speaker_encoder_source` | Present when a `CustomVoice` checkpoint grafts a speaker encoder (`"bundled"`, `"sidecar"`, or `"sibling_base"`) |
 | `supports_instruct` | Whether `instruct` vocal style cues are honoured (required on `voice_design`; `false` on `Base` and `0.6B`) |
-| `supports_prosody` | Whether post-prefix mid-layer `prosody` axis steering is supported (`"tts_prosody"` capability) |
+| `supports_prosody` | Whether post-prefix mid-layer `prosody` axis steering is supported (`"tts_prosody"` capability; once loaded, reflects actual runtime bind status — `2.0.411+`) |
 | `prosody_source` | `"sidecar"` (`<model_dir>/prosody_axes/`) or `"sibling"` when `supports_prosody` is true |
-| `prosody_axes` | Offered continuous axis names (e.g. `["warm", "whisper", "energetic", "urgent", "amused", "tender", "sigh", "stern"]`; `[]` when unsupported) |
+| `prosody_axes` | Offered continuous axis names (e.g. `["warm", "whisper", "energetic", "urgent", "amused", "tender", "sigh", "stern"]`; `[]` when unsupported or unbound at load) |
 | `voices` | Merged deterministic list `[...builtin_voices, ...registered_voices]` (`voices[0]` stays the first built-in speaker when built-ins exist) |
 | `builtin_voices` | Checkpoint's native built-in speakers (`[]` on `Base`/`VoiceDesign`); use this for built-in speaker dropdowns |
 | `registered_voices` | Server-side cloned voices from `<model_dir>/voices/*.wav`; use this when managing `/v1/audio/voices` |
@@ -220,7 +220,7 @@ base64 upload:
 | 403 | Unknown `Host` header, or cross-origin / `same-site` `POST` / `DELETE` (`csrf_rejected`) |
 | 404 | Unknown model id or unknown voice name on `DELETE` |
 | 409 | Cancelled request, or `overwrite=false` on an existing voice |
-| 422 | Extra field on `/speech`, non-WAV or oversized upload, `stream=true` with `wav`, unsupported `ref_audio` / `instruct` / `prosody` / `stream`, unknown/duplicate/out-of-range `prosody` weight, local path in `ref_audio`, unknown `voice`, built-in speaker name collision on `/voices`, or invalid voice slug |
+| 422 | Extra field on `/speech`, non-WAV or oversized upload, `stream=true` with `wav`, statically unsupported `ref_audio` / `instruct` / `prosody` / `stream`, unknown/duplicate/out-of-range `prosody` weight, local path in `ref_audio`, unknown `voice`, built-in speaker name collision on `/voices`, or invalid voice slug |
 | 499 | Cancelled in-flight CoreAI ANE transcription |
 | 500 | Worker inference failure |
-| 503 | Audio runtime unavailable (`mlx-audio` / `heylook-coreai-worker` missing) or `auth_misconfigured` |
+| 503 | Audio runtime unavailable (`mlx-audio` / `heylook-coreai-worker` missing), runtime TTS overlay / `speaker_encoder` graft / `prosody` pack failed to bind at load (`2.0.411+`), or `auth_misconfigured` |

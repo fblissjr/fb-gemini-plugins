@@ -446,3 +446,20 @@ the range spans.
   existed on `MLXModelConfig`. Both were removed in `2.0.403`; `steering` on
   `/v1/messages` is now a `422` retired field (TTS `prosody` on `/v1/audio/speech`
   is unaffected).
+- **Before 2.0.410** the CoreAI ANE proxy path in `POST /v1/embeddings` did not
+  run `validate_embedding_result` to reject non-finite (`NaN`/`Inf`), zero-norm,
+  or wrong-width worker vectors with HTTP `500`.
+- **Before 2.0.411–2.0.412** loaded `Qwen3-TTS` models could still advertise
+  static sidecar `voice_cloning`/`tts_prosody` capabilities on `/v1/models` and
+  silently drop `prosody` (or answer `422`) if the runtime overlay,
+  `speaker_encoder` graft, or prosody pack failed to bind at load; `2.0.411+`
+  reflects actual bound capabilities on loaded `/v1/models` rows and answers
+  `503` when an unbound feature is requested, and `2.0.412` guards every
+  upstream attribute the overlay calls (`QWEN3_TTS_REQUIRED_ATTRS`).
+- **Before 2.0.413** `POST /v1/embeddings` did not accept top-level
+  `vision_tokens` (or advertise `engine.embedding.vision_tokens`), did not
+  support sliding `audio_windows` (`windows` on audio blocks and
+  `engine.embedding.audio_windows`), and did not convert transient Metal/ANE OOM
+  errors into retryable HTTP `503` with `Retry-After` (in `2.0.415`, MLX OOM
+  cache cleanup runs on the pinned worker thread under `_gen_gate` and ANE OOMs
+  leave MLX untouched).

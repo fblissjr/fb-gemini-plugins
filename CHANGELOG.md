@@ -4,6 +4,15 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.42.3] - 2026-12-11
+
+### Changed
+
+- **`heylook-provider` (`v0.29.2` -> `v0.29.3`, verified against `heylookitsanllm 2.0.415`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/embeddings.md`](skills/heylook-provider/skills/heylook-provider/references/embeddings.md), [`references/audio.md`](skills/heylook-provider/skills/heylook-provider/references/audio.md), [`references/model_guidance.md`](skills/heylook-provider/skills/heylook-provider/references/model_guidance.md), [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md), and [`tests/test_probe.py`](skills/heylook-provider/tests/test_probe.py) for `heylookitsanllm` `2.0.410`–`2.0.415`:
+    - Documented capability-gated `/v1/embeddings` `vision_tokens` (`[140, 280]` on `coreai-ane`, `[70, 140, 280, 560, 1120]` on MLX; pinning a shared budget aligns FP16 ANE and BF16 MLX/CUDA into the same cosine space), symmetric sliding `audio_windows` (`max_seconds: 30.0`, `supports_stride: true`, `max_windows: 256`, mean-pooled primary for `> 30 s` clips), transient Metal/ANE OOM retryable `503` (`Retry-After`; MLX clears its cache on the worker under `_gen_gate`, ANE leaves MLX untouched), CoreAI ANE `NaN`/`Inf`/zero-norm vector validation (`2.0.410`), and `EmbeddingGemma 2` text-only vs. multimodal prompt hygiene.
+    - Documented `2.0.411`–`2.0.412` runtime TTS capability truthfulness: loaded `/v1/models` rows reflect actual bound `supports_ref_audio`/`supports_prosody`/`prosody_axes` state, and `/v1/audio/speech` returns `503` (instead of silently dropping `prosody` or returning `422`) when the runtime overlay, `speaker_encoder` graft, or prosody pack failed to bind at load.
+
 ## [0.42.2] - 2026-12-11
 
 ### Changed

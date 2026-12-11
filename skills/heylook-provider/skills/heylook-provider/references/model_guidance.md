@@ -200,6 +200,10 @@ Full contracts live in `references/audio.md`, `references/embeddings.md`, and
 - **Embeddings (`EmbeddingGemma 2`):** Prefer `engine.runtime.value ==
   "coreai-ane"` (`engine.embedding.compute == "ane"`) during live chat so
   background indexing never evicts the resident GPU LLM. Read
-  `max_input_tokens` (up to `2048` on multi-function ANE builds) and
-  `video_windows.{max_seconds, max_windows, supports_stride}` dynamically from
-  `/v1/models`, and never mix ANE and MLX vectors in the same index.
+  `max_input_tokens` (up to `2048` on multi-function ANE builds),
+  `video_windows.{max_seconds, max_windows, supports_stride}`,
+  `audio_windows.{max_seconds, max_windows, supports_stride}`, and
+  `vision_tokens` (`[140, 280]` on ANE vs `[70, 140, 280, 560, 1120]` on MLX)
+  dynamically from `/v1/models`. Pin a shared `vision_tokens` budget (e.g.
+  `140` or `280`) when mixing or failing over between ANE and MLX/CUDA hosts,
+  and apply `task:` `prompt_name`s to text-only items only.
