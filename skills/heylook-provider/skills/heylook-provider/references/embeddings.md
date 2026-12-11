@@ -76,7 +76,11 @@ Pick prompt names, widths, and limits from this object, never from an example.
   moments a fixed 1 fps grid steps over. A windowed item must hold **only**
   that video block (`422` otherwise); `windows` on a non-video block is a `422`.
 - Omit `prompt_name` for no prefix; a named one is applied once, before the
-  content.
+  content. On `EmbeddingGemma 2`, apply `task:` prompt names (`SearchQuery`,
+  `Document`, `Classification`, `Clustering`, `SentenceSimilarity`, etc.) to
+  **text-only** items; omit `prompt_name` on single-media items and interleaved
+  multimodal items (`[image, text]`, `[audio, text]`) so the model sees raw
+  multimodal layout without a text-only task prefix.
 - **The body is strict.** Any field beyond `model`, `input` and `dimensions`
   is a 422 (`extra_forbidden`), a sampler knob included. This is the reverse
   of `/v1/messages`, which ignores unknown fields.
