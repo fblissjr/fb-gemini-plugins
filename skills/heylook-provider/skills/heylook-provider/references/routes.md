@@ -90,14 +90,13 @@ chat page uses it.
 - **`params` and `overrides` use the store's key names, not the wire's.**
   The keys are exactly `temperature`, `top_p`, `top_k`, `min_p`, `max_tokens`,
   `repetition_penalty`, `repetition_context_size`, `presence_penalty`,
-  `loop_contrast`, `layer_contrast`, `steering`, `enable_thinking`,
+  `loop_contrast`, `layer_contrast`, `enable_thinking`,
   `reasoning_effort`, `seed` and `thinking_budget_tokens`, plus `model` in
   `overrides`. Anything else is **dropped silently**, so `{"thinking": false}`
   in `overrides` leaves thinking at the model's default. So is a key the model
   lacks the capability for (`enable_thinking` needs `thinking`,
   `reasoning_effort` needs `reasoning_effort`, `thinking_budget_tokens` needs
-  `thinking_budget`, `steering` filters to axes advertised in
-  `engine.steering.axes`).
+  `thinking_budget`).
 - **One extra event, always last.** The stream is the `/v1/messages` grammar
   plus `event: heylook_saved`, carrying `end_reason`
   (`complete`, `aborted` or `error`), the stored rows this run wrote in

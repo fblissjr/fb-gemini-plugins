@@ -429,3 +429,20 @@ the range spans.
   two-launch Metal `Experts` kernel, and `build_egv_steering_pack.py` only
   targeted 4-stream `pre_gr_write_attn` models rather than single-stream
   `post_layer` checkpoints.
+- **Before 2.0.390** `GET /v1/capabilities` returned an `optimizations` key
+  reporting `orjson` availability (removed when `orjson` was dropped for stdlib
+  `json`).
+- **Before 2.0.391–2.0.393** `seed` was unbounded (`0..4294967294` since
+  `2.0.391`), embedding media and TTS `ref_audio` URLs bypassed the SSRF guard,
+  Tailscale `100.64.0.0/10` CGNAT targets were allowed (refused since `2.0.392`,
+  with a `120` s total download deadline since `2.0.393`), and mid-stream TTS
+  worker errors could terminate the chunked HTTP response cleanly instead of
+  aborting it.
+- **Before 2.0.400** docs and OpenAPI descriptions stated MLX
+  `thinking.budget_tokens` was never exceeded; hard closes follow
+  `budget_tokens + 1` thinking tokens (matching `mlx-vlm`).
+- **2.0.368 to 2.0.402** MLX checkpoints with a `steering_axes/` pack
+  advertised `"steering"` and `engine.steering`, and `cot_thermostat_path`
+  existed on `MLXModelConfig`. Both were removed in `2.0.403`; `steering` on
+  `/v1/messages` is now a `422` retired field (TTS `prosody` on `/v1/audio/speech`
+  is unaffected).

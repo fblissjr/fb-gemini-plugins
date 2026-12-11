@@ -4,6 +4,16 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.42.2] - 2026-12-11
+
+### Changed
+
+- **`heylook-provider` (`v0.29.1` -> `v0.29.2`, verified against `heylookitsanllm 2.0.403`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/wire_reference.md`](skills/heylook-provider/skills/heylook-provider/references/wire_reference.md), [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), [`references/model_guidance.md`](skills/heylook-provider/skills/heylook-provider/references/model_guidance.md), [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md), [`README.md`](skills/heylook-provider/README.md), and [`tests/test_probe.py`](skills/heylook-provider/tests/test_probe.py) for `heylookitsanllm` `2.0.390`–`2.0.403`:
+    - Removed LLM activation steering (`steering` / `engine.steering` / `steering_axes`) and `cot_thermostat` references (`2.0.403`); `steering` on `/v1/messages` is now a `422` retired field (TTS `prosody` steering on `/v1/audio/speech` is unaffected).
+    - Removed `optimizations` from `/v1/capabilities` documentation (`2.0.390`).
+    - Documented `seed` bounds (`0..4294967294`, `2.0.391`), client media URL SSRF single-lookup pinning with Tailscale `100.64.0.0/10` refusal and `120s` total download deadline across images, video, embedding media, and TTS `ref_audio` (`2.0.391`–`2.0.393`), and MLX `thinking.budget_tokens` hard-close at `budget_tokens + 1` tokens (`2.0.400`).
+
 ## [0.42.1] - 2026-12-10
 
 ### Changed

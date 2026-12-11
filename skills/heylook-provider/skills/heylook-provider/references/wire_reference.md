@@ -30,8 +30,7 @@ schema to confirm a bound.
   "presence_penalty":        0.0,   // 0.0 .. 2.0
   "loop_contrast":           0.0,   // 0.0 .. 2.0 (looped-transformer MLX models; disables speculative drafting while active)
   "layer_contrast":          0.0,   // 0.0 .. 2.0 (non-looped MLX DoLa; passthrough inside <think>, disables speculative drafting while active)
-  "steering":                {"entropy": 0.5},  // {axis: float} in [-2.0, 2.0] (up to 32 axes on "steering" MLX models; preserves APC & MTP drafting)
-  "seed":                    12345,
+  "seed":                    12345, // 0 .. 4294967294 (0xFFFFFFFE; 422 outside — identical across MLX and gguf)
 
   // ending
   "stop_sequences":          ["\n\nUser:"],  // up to 16 strings, 1..256 chars each
@@ -69,7 +68,7 @@ layer each value came from (`sampler_sources`: `model | vendor | default`).
 A cascade field is **nullable with no default** in the generated schema
 (`anyOf` with `null`); a field with `"default": false` and no null member is a
 plain flag whose absence means `false`. `stream` is such a flag. For per-family
-thinking-budget, sampler, steering, and caching guidance (Gemma 4 MoE/Dense,
+thinking-budget, sampler, TTS prosody, and caching guidance (Gemma 4 MoE/Dense,
 Qwen4 MoE, Muse-Glimmer, looped transformers, and audio/embedding placement),
 see `references/model_guidance.md`.
 
@@ -102,7 +101,9 @@ the engine enforces on models with the `thinking_budget` capability. On MLX
 the budget, `GracefulThinkingBudgetCriteria` closes cleanly on the next natural
 line/paragraph break or sentence boundary (guarding decimals, numbered lists,
 ellipses, inline backticks, abbreviations, and dotted code receivers) and falls
-back to a hard close at 100% so the cap is never exceeded while keeping MTP
+back to a hard close once the count passes `budget_tokens` (as in `mlx-vlm`'s
+`ThinkingBudgetCriteria`, the crossing token is still emitted, so a hard close
+follows `budget_tokens + 1` thinking tokens) while keeping MTP
 drafting active; budgets `< 32` and live `reasoning-end` remain immediate. Gate on
 that capability: its absence is not refused, the budget just is not
 guaranteed to cap (thinking off, a template with no thinking format, a gguf
@@ -511,7 +512,7 @@ not apply is `null` in both modes.
 | `peak_memory_gb` | MLX only: generation on gguf runs in a subprocess that does not report it |
 | `cache` | `{prompt_tokens, cached_tokens, processed_tokens, outcome, cause, reason, vision_cached_images, vision_total_images}`; `outcome` is `reused`, `miss` or `ineligible`; `vision_cached_images` / `vision_total_images` report per-image/video ViT hits on `b1_runner`; see Multi-turn history and prompt caching for `cause` values |
 | `speculative` | When a drafter ran: `{drafted, accepted, emitted, acceptance_rate, draft_share}`; the two rates are different quantities. MLX drafts too (a sibling drafter folder, nested `<model>/mtp/`, quantized `*-MTP-<quant>` folder since `v2.0.269`, or a `"built-in MTP head"` in the checkpoint's own weights) and reports `accepted`, `emitted` and `draft_share`; `drafted` and `acceptance_rate` are null there, since only gguf knows the drafter's proposals. On MLX `kind == "mtp"` drafters (`v2.0.250`–`v2.0.251`; owned `b1_runner` `SpeculativeSession` since `v2.0.269`, clamping stop tokens before cache commit and persisting stateful drafter KV across turns), `presence_penalty`, `repetition_penalty`, `thinking.budget_tokens`, and non-greedy sampling (via lossless Leviathan rejection sampling since `v2.0.249`) all draft; structured output (`response_format`), logit bias, penalties on non-MTP drafters (`dflash`), and prompts exceeding `draft_max_context` (`v2.0.246`) run undrafted and carry no `performance.speculative` |
-| `decoding` | When decoding modifiers or draft blockers applied (`v2.0.340+`): `{layer_contrast, layer_contrast_ref_layer, loop_contrast, cot_thermostat_scale, steering, draft_blocked}` (`steering` echoes active `{axis: weight}` pairs from `v2.0.368+`; `draft_blocked`: `"layer_contrast" | "loop_contrast" | "logits_processor" | "max_context"`) |
+| `decoding` | When decoding modifiers or draft blockers applied (`v2.0.340+`): `{layer_contrast, layer_contrast_ref_layer, loop_contrast, draft_blocked}` (`draft_blocked`: `"layer_contrast" | "loop_contrast" | "logits_processor" | "max_context"`) |
 
 Time to first token is not returned in either mode. On a stream, time the
 first `content_block_delta` yourself; non-streaming it is unobservable.
@@ -522,11 +523,11 @@ Aggregates are at `GET /v1/performance/profile/{1h|6h|24h|7d}`.
 | Code | Condition | Body |
 |---|---|---|
 | 400 | No `model`, or an unknown or disabled one | reason plus available ids in `detail` |
-| 400 | The model refuses the input: generation sent to an embedding model, images to a text-only model, audio to any MLX model, an image on a non-user turn on MLX, an undecodable image, a local file path on MLX, a prompt over the context window, an unoffered `reasoning_effort`, unknown `steering` axis or `steering` on GGUF / non-steering MLX, `budget_tokens` on an MLX harmony model, a trailing assistant turn with media the template cannot continue, `response_format` where it is refused (non-streaming; on a stream, see In-band errors) | message in `detail` |
+| 400 | The model refuses the input: generation sent to an embedding model, images to a text-only model, audio to any MLX model, an image on a non-user turn on MLX, an undecodable image, a local file path on MLX, a prompt over the context window, an unoffered `reasoning_effort`, `budget_tokens` on an MLX harmony model, a trailing assistant turn with media the template cannot continue, `response_format` where it is refused (non-streaming; on a stream, see In-band errors) | message in `detail` |
 | 401 | Server-wide access gate is enabled and `x-api-key` / `Authorization: Bearer` / `heylook_session` cookie is missing or wrong (`{"error":{"code":"auth_required"}}`, plus `WWW-Authenticate: Bearer`), or `X-Heylook-Admin-Token` is missing on an admin route | `detail` + `error.code = "auth_required"` (HTML login page when `Accept: text/html` on non-`/v1/` and non-`/api/` GET/HEAD) |
 | 403 | Host check (`Host` header is not an IP, `localhost`, one of the machine's own names, or an `allowed_hosts` entry in `heylook.toml`), **or** state-changing `Origin` / `Sec-Fetch-Site` check (`POST`/`PUT`/`PATCH`/`DELETE` or WebSocket with `Sec-Fetch-Site` in `cross-site`/`same-site` or `Origin` not matching `Host` / recognized `X-Forwarded-Host`) | `detail` names `allowed_hosts` fix, or `{"error":{"code":"csrf_rejected"}}` |
 | 409 | A conversation-store write while that conversation is generating | `{"error":{"code":"generation_in_progress"}}`, for a second `generate` and for any message write or conversation delete: restore the user's text and retry after the run ends |
-| 422 | Body failed validation: a refused field (table above), an out-of-range value, a media block with no payload | FastAPI validation detail |
+| 422 | Body failed validation: a refused/retired field (`logprobs`, `top_logprobs`, `preset`, `sampler`, `vision_tokens`, `steering`, `show_special_tokens: true`, misspellings), an out-of-range value (e.g. `seed` outside `0..4294967294`), a media block with no payload | FastAPI validation detail |
 | 500 | Model exists but failed to load, or a gguf decode failed | message in `detail`; a gguf load failure quotes llama-server's own error after `llama-server said:`. Show it, never string-match it |
 | 503 | Backpressure (`{"error":{"code":"model_overloaded"}}` with `Retry-After` and `X-RateLimit-*`; `error.message` names the blocking models — show it and retry with backoff), **or** misconfigured key file (`{"error":{"code":"auth_misconfigured"}}`, no `Retry-After` — key file has group/other permissions or is empty; fail fast, do not retry) | `error.code` distinguishes queue backpressure from key misconfiguration |
 
@@ -695,10 +696,6 @@ reported `stop_sequence`. It is indistinguishable from budget exhaustion:
       "image":    null,
       "speculative": { "drafter", "type", "in_force" },
       "decoding": { "mode": { "value": "autoregressive" }, "request_fields": { "value": null } },
-      "steering": { "source": "sidecar", "pack": "steering_axes/model.safetensors",
-                    "axes": ["entropy", "anti_loop", "brevity"],
-                    "min_weight": -2.0, "max_weight": 2.0, "layers": [27],
-                    "apply_in_thinking": false },
       "embedding": null,
       "audio": null
     } } ] }
@@ -709,8 +706,7 @@ author's description. Gate on the former. Chat capabilities are `chat`,
 `vision`, `system_media`, `video` (MLX video-capable checkpoints only), `audio`
 (gguf only), `tools`, `thinking` (a switch detected in the template in force),
 `reasoning_effort` (a detected depth control), `thinking_budget`,
-`loop_contrast`, `layer_contrast`, and `steering` (MLX models with a resolved
-`heylook_steering_axes_v1` pack).
+`loop_contrast`, and `layer_contrast`.
 An embedding model's row lists `embedding` plus its input modalities (`text`,
 `image`, `audio`, `video`) and no `chat`; its `engine.embedding` is the object
 `embeddings.md` describes (with `engine.runtime.value == "coreai-ane"` and
@@ -726,7 +722,7 @@ The `engine` object has one shape on every engine and answers for unloaded
 models too. `runtime`, `context`, `settings`, `cache`, `decoding` and
 `speculative` hold **facts**, `{value, provenance, source}` (`decoding` and
 `speculative` are `null` on embedding rows): read `.value`
-through one helper rather than at each call site. `thinking`, `vision`, `steering`,
+through one helper rather than at each call site. `thinking`, `vision`,
 `embedding`, and `audio` are plain objects (`null` when not applicable), read
 directly (`client_recipes.md`, Thinking control, gives the `thinking` shape).
 What a client gates on:
@@ -743,14 +739,6 @@ What a client gates on:
   Snap client-side crops/webcam frames to `patch_align_px` and `>= min_pixels`
   to hit MLX's zero-resample fast path, and pad zero-MP4 video frame bursts to
   multiples of `temporal_patch_size`.
-- `engine.steering`: non-null on MLX models advertising `"steering"` in
-  `capabilities` (`{source: "sidecar"|"sibling", pack, axes, min_weight: -2.0,
-  max_weight: 2.0, layers, apply_in_thinking}`). Pass per-request `steering:
-  {axis: float}` (up to 32 axes; near-zero `|w| <= 1e-6` strips out; weights
-  outside `[-2.0, 2.0]` or >32 axes answer `422`; unknown axis or unsupported
-  model answers `400`). Steers strictly during post-prefill decode, bypassing
-  `<think>...</think>` by default, preserving `PrefixCacheStore` / APC hits and
-  full MTP speculative drafting across mid-conversation switches.
 - `engine.settings.metal_keep_alive`: bounded post-activity Metal residency
   keep-alive seconds on both MLX (`HEYLOOK_MLX_METAL_KEEP_ALIVE_S`, default
   `120`) and gguf.
@@ -759,9 +747,7 @@ What a client gates on:
   every sampler field — hide a control whose field is not listed), and for
   loaded autoregressive MLX models `runner.value` (`"b1_runner"` for heylook's
   thin `B=1` runner, or `"batch_generator"` with the fallback blocker reason in
-  `source`), plus optional `steering_axes` (noting `write_site` when non-default,
-  e.g. `pre_gr_write_attn` on Qwen4 EGV packs), `cot_thermostat`, and
-  `prefix_snapshot`. Distributed MLX pipeline configs also populate `engine.decoding.pipeline`.
+  `source`), plus optional `prefix_snapshot`. Distributed MLX pipeline configs also populate `engine.decoding.pipeline`.
 - `engine.cache`: prompt-cache profile as Facts. On MLX: `reuse_mode`
   (`"cow_prefix"` / `"cow_prefix_recurrent"` when `b1_runner` is active;
   `"checkpoints"` / `"blocks"` on `BatchGenerator` fallback), `image_reuse`
@@ -837,8 +823,8 @@ touching the LLM gate.
 One model is resident by default (LRU eviction), and one engine family at a
 time: loading an MLX model evicts resident gguf models and the reverse.
 
-`GET /v1/capabilities` returns `server_version`, `optimizations`, Metal device
-info, an `endpoints` map and `features`.
+`GET /v1/capabilities` returns `server_version`, Metal device
+info, an `endpoints` map and `features` (`optimizations` was removed in `2.0.390` with `orjson`). Remote media URL fetches across images, video, embedding media, and TTS `ref_audio` resolve once at connect time with dual-stack fallback, refuse non-public IPs including Tailscale `100.64.0.0/10` CGNAT (send tailnet media inline/base64), and enforce a `120` s wall-clock download deadline.
 
 `/v1/models` does not say which models are loaded. `GET /v1/system/metrics`
 does: its `models` object is keyed by the ids resident now, each with context

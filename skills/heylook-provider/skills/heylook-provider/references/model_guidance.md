@@ -1,4 +1,4 @@
-# Model-family guidance (samplers, thinking, steering & latency)
+# Model-family guidance (samplers, thinking, TTS prosody & latency)
 
 Runtime discovery (`/v1/models` `capabilities` and `engine.*`) always outranks
 static assumptions: model ids are install-local, operators can override
@@ -25,7 +25,6 @@ specific model families served by heylook.
 | `temperature`, `top_p`, `top_k`, `min_p`, `seed` | **Active** | Preserved | Lossless Leviathan rejection sampling on non-greedy runs |
 | `presence_penalty`, `repetition_penalty` | **Active** (`kind == "mtp"`) | Preserved | MLX counts generated tokens only; GGUF includes prompt tail |
 | `thinking.budget_tokens` & live `reasoning-end` | **Active** | Preserved | Forces clean thought close and transitions directly to reply |
-| `steering` (`heylook_steering_axes_v1` / EGV) | **Active** | **100% preserved** | Post-prefill decode hook; bypasses `<think>` by default |
 | `response_format` (`json_schema` / `json_object`) | Disabled for turn | Preserved | Grammar masking forces undrafted decode |
 | `layer_contrast` (DoLa) / `loop_contrast` | Disabled for turn | Preserved | `layer_contrast` passes through `<think>` (`0.0`) until reply |
 | Prompts exceeding `draft_max_context` | Disabled for turn | Preserved | Reported in `performance.decoding.draft_blocked` |
@@ -55,7 +54,7 @@ specific model families served by heylook.
   - `thinking: {"type": "enabled", "budget_tokens": 512}` (or `512`–`1024`) is
     the quality/latency sweet spot: on `2.0.387+` MLX closes cleanly at a
     natural sentence or paragraph boundary inside the final 15% of the cap
-    (falling back to a hard close at 100%), cutting wall latency roughly 2x
+    (falling back to a hard close after `budget_tokens + 1` thinking tokens), cutting wall latency roughly 2x
     while keeping **MTP speculative drafting active**, maintaining zero-repair
     JSON compliance, and preserving visual grounding (catching image-vs-prompt
     contradictions that `thinking: false` misses).
@@ -88,17 +87,12 @@ specific model families served by heylook.
     recomputation on pure-text follow-ups after cached media, while bounded MLX
     `MetalKeepAlive` (default `120` s) bridges 15–30 s downstream render gaps
     without GPU clock ramp-down.
-- **Checkpoint selection & steering note (operator roster):**
+- **Checkpoint selection (operator roster):**
   - When both 8-bit and Google QAT 4-bit (`group_size = 32`, vision BF16, router
     8-bit) checkpoints are available with a matching `-mtp` drafter (e.g. a
     nested `<model>/mtp/` QAT assistant), the QAT 4-bit build cuts memory and
     speeds up both prefill and decode without double-quant degradation. Avoid
     deploying a checkpoint re-quantized from 8-bit down to 4-bit.
-  - Like Qwen4, safe-KL (`0.05`-nat) single-layer `post_layer` EGV steering on
-    Gemma 4 stays subtle next to plain samplers and `thinking.budget_tokens`, so
-    Gemma 4 checkpoints do not ship an active `steering_axes/` sidecar by
-    default (still gate `steering` dynamically on `"steering"` in
-    `capabilities`).
   - On `2.0.386`–`2.0.388+`, Gemma 4 runs exact sparse top-K Leviathan MTP
     verification, zero-extra-RAM load-time Q/K(/V) fusion, and a fused `T=1`
     Metal `Experts` kernel on undrafted turns (such as `response_format` or
@@ -131,15 +125,6 @@ specific model families served by heylook.
     `thinking: {"type": "enabled", "budget_tokens": 256}` (or `256`–`384`): on
     `2.0.387+` MLX closes cleanly at a sentence or paragraph boundary in the
     final 15% of the cap while keeping MTP active.
-- **Optional EGV `steering` (not shipped by default on Qwen4):**
-  On Qwen4's 4-stream GR + 256-expert MoE architecture, safe-KL (`0.05`-nat)
-  single-layer EGV vectors stay subtle next to plain `presence_penalty`
-  (`0.35`–`0.45`) and `temperature` at `min_p: 0.05, top_k: 0`, so Qwen4
-  checkpoints do not ship an active `steering_axes/` sidecar by default
-  (`2.0.387+`). Only send `steering` when `/v1/models` actually advertises
-  `"steering"` in `capabilities` and populates `engine.steering` (when present,
-  post-prefill decode hooks preserve both APC prefix hits and MTP drafting
-  across mid-thread weight changes).
 - **Vision & video caching:**
   - Snap crops/frames to `engine.vision.patch_align_px` (`32`) and pad
     zero-MP4 `type: "video"` `frames` bursts to multiples of
@@ -157,8 +142,8 @@ specific model families served by heylook.
 - **Immediate direct mode:** Uses recipient channels (`to=self` / `to=user`) and
   defaults to `enable_thinking: false` for immediate prose without a reasoning
   pause.
-- **MLX vs. GGUF control parity:** Gate contrastive and steering controls on
-  `capabilities` (`layer_contrast`, `steering` are MLX-only and absent on
+- **MLX vs. GGUF control parity:** Gate contrastive controls on
+  `capabilities` (`layer_contrast` is MLX-only and absent on
   GGUF). On GGUF (`llama-server`), remember penalties inspect the prompt tail
   (`repeat_last_n`), so keep `presence_penalty` gentler (`0.2`–`0.4`) than on
   MLX (`0.3`–`0.6`).

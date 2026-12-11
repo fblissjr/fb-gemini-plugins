@@ -715,7 +715,7 @@ class TestEngineColumns:
         qwen4_row = {
             **VISION_ROW,
             "id": "Qwen4-35B-A3B-MLX-8bit",
-            "capabilities": ["chat", "vision", "system_media", "video", "tools", "thinking", "steering"],
+            "capabilities": ["chat", "vision", "system_media", "video", "tools", "thinking"],
             "engine": {
                 **VISION_ROW["engine"],
                 "vision": {
@@ -727,15 +727,6 @@ class TestEngineColumns:
                     "native_grid_px": 768,
                     "temporal_patch_size": 2,
                     "max_soft_tokens": None,
-                },
-                "steering": {
-                    "source": "sidecar",
-                    "pack": "steering_axes/model.safetensors",
-                    "axes": ["warm", "concise", "direct", "socratic", "skeptical", "playful"],
-                    "min_weight": -2.0,
-                    "max_weight": 2.0,
-                    "layers": [20, 22, 24, 26, 28, 30, 32, 33],
-                    "apply_in_thinking": False,
                 },
             },
         }
@@ -794,11 +785,9 @@ class TestEngineColumns:
             },
         }
         with serving(json_routes([qwen4_row, ane_emb_row, prosody_tts_row], caps=caps)) as base:
-            assert run(base, "--need", "system_media", "--need", "video", "--need", "steering", "--json") == 0
+            assert run(base, "--need", "system_media", "--need", "video", "--json") == 0
             qwen4_payload = json.loads(capsys.readouterr().out)
             assert qwen4_payload["matched"] == ["Qwen4-35B-A3B-MLX-8bit"]
-            qwen4_steer = next(m for m in qwen4_payload["models"] if m["id"] == "Qwen4-35B-A3B-MLX-8bit")["engine"]["steering"]
-            assert "warm" in qwen4_steer["axes"] and qwen4_steer["apply_in_thinking"] is False
 
             assert run(base, "--need", "embedding", "--need", "video", "--json") == 0
             emb_payload = json.loads(capsys.readouterr().out)
