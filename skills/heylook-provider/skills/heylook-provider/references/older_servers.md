@@ -415,3 +415,17 @@ the range spans.
 - **Before 2.0.383** `/api/applets/anatomy/status` and
   `POST /api/applets/anatomy/capture` (resident-model live anatomy capture) did
   not exist.
+- **Before 2.0.384** `DELETE /api/applets/anatomy/runs/{run_id}` did not exist.
+- **Before 2.0.386** `b1_runner` only skipped full-prompt `get_input_embeddings`
+  on pure-text suffixes after cached media on `get_rope_index` VLMs
+  (`qwen_media_suffix_only`), not non-`get_rope_index` VLMs such as Gemma 4
+  (`non_rope_media_suffix_only`), and stochastic Leviathan MTP runs sorted/scattered
+  full-vocab tensors even when `top_k > 0`.
+- **Before 2.0.387** MLX `thinking.budget_tokens` always hard-closed on the exact
+  budget token rather than closing gracefully on a sentence/paragraph boundary
+  within the final 15% of budgets `>= 32` (`GracefulThinkingBudgetCriteria`).
+- **Before 2.0.388** undrafted `T=1` Gemma 4 MoE decode (e.g. `layer_contrast`
+  or `response_format` turns) ran upstream `gather_qmm` rather than the fused
+  two-launch Metal `Experts` kernel, and `build_egv_steering_pack.py` only
+  targeted 4-stream `pre_gr_write_attn` models rather than single-stream
+  `post_layer` checkpoints.

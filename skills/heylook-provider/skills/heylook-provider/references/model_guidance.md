@@ -53,9 +53,11 @@ specific model families served by heylook.
   multimodal prompt-expansion or JSON-editing tasks — often taking longer than
   downstream image/video renders. Use engine-enforced `budget_tokens`:
   - `thinking: {"type": "enabled", "budget_tokens": 512}` (or `512`–`1024`) is
-    the quality/latency sweet spot: it cuts wall latency roughly 2x while
-    keeping **MTP speculative drafting active**, maintaining zero-repair JSON
-    compliance, and preserving visual grounding (catching image-vs-prompt
+    the quality/latency sweet spot: on `2.0.387+` MLX closes cleanly at a
+    natural sentence or paragraph boundary inside the final 15% of the cap
+    (falling back to a hard close at 100%), cutting wall latency roughly 2x
+    while keeping **MTP speculative drafting active**, maintaining zero-repair
+    JSON compliance, and preserving visual grounding (catching image-vs-prompt
     contradictions that `thinking: false` misses).
   - `thinking: false` (or `{"type": "disabled"}`) gives maximum speed (3x–4x+
     faster) when no visual verification or multi-step reasoning is required, but
@@ -81,15 +83,26 @@ specific model families served by heylook.
   - For iterative image-editing pipelines (e.g. ComfyUI / prompt expanders),
     keep top-level `system` byte-stable and place the reference image *ahead* of
     varying per-request edit instructions (or pin it in `system_media`). On
-    `b1_runner`, prefix-scoped APC + `VisionFeatureCache` skips ViT and system
-    re-prefill across iterations, while bounded MLX `MetalKeepAlive` (default
-    `120` s) bridges 15–30 s downstream render gaps without GPU clock ramp-down.
-- **Checkpoint selection note (operator roster):**
-  When both 8-bit and Google QAT 4-bit (`group_size = 32`, vision BF16, router
-  8-bit) checkpoints are available with a matching `-mtp` drafter, the QAT 4-bit
-  build cuts memory and speeds up both prefill and decode without double-quant
-  degradation. Avoid deploying a checkpoint re-quantized from 8-bit down to
-  4-bit.
+    `b1_runner` (`2.0.386+`), prefix-scoped APC + `VisionFeatureCache` +
+    `non_rope_media_suffix_only` skips both ViT and full-prompt embedding
+    recomputation on pure-text follow-ups after cached media, while bounded MLX
+    `MetalKeepAlive` (default `120` s) bridges 15–30 s downstream render gaps
+    without GPU clock ramp-down.
+- **Checkpoint selection & steering note (operator roster):**
+  - When both 8-bit and Google QAT 4-bit (`group_size = 32`, vision BF16, router
+    8-bit) checkpoints are available with a matching `-mtp` drafter (e.g. a
+    nested `<model>/mtp/` QAT assistant), the QAT 4-bit build cuts memory and
+    speeds up both prefill and decode without double-quant degradation. Avoid
+    deploying a checkpoint re-quantized from 8-bit down to 4-bit.
+  - Like Qwen4, safe-KL (`0.05`-nat) single-layer `post_layer` EGV steering on
+    Gemma 4 stays subtle next to plain samplers and `thinking.budget_tokens`, so
+    Gemma 4 checkpoints do not ship an active `steering_axes/` sidecar by
+    default (still gate `steering` dynamically on `"steering"` in
+    `capabilities`).
+  - On `2.0.386`–`2.0.388+`, Gemma 4 runs exact sparse top-K Leviathan MTP
+    verification, zero-extra-RAM load-time Q/K(/V) fusion, and a fused `T=1`
+    Metal `Experts` kernel on undrafted turns (such as `response_format` or
+    `layer_contrast`).
 
 ---
 
@@ -113,14 +126,20 @@ specific model families served by heylook.
   - Unlike Gemma 4, concise-thinking system instructions ("plan briefly in
     thoughts; do not pre-draft the final prose inside `<think>`") work cleanly
     on Qwen4 creative/prose turns while leaving math and logic verification
-    intact.
-- **Architecture-native pre-`GR Write` EGV `steering`:**
-  When `capabilities` includes `"steering"` and `engine.steering` is populated
-  (e.g. axes `entropy`, `anti_loop`, `brevity`), pass per-request
-  `steering: {"entropy": 0.5, "anti_loop": 0.4}` in `[-2.0, 2.0]`. Because the
-  hook injects right before Qwen4's `GR Write` branch gates during post-prefill
-  visible decode (`apply_in_thinking: false`), **both APC prefix hits and MTP
-  speculative drafting stay 100% active** across mid-thread weight changes.
+    intact. On open-ended creative, vision, or biography prompts where Qwen4
+    occasionally spins inside `<think>`, pair concise thinking guidance with
+    `thinking: {"type": "enabled", "budget_tokens": 256}` (or `256`–`384`): on
+    `2.0.387+` MLX closes cleanly at a sentence or paragraph boundary in the
+    final 15% of the cap while keeping MTP active.
+- **Optional EGV `steering` (not shipped by default on Qwen4):**
+  On Qwen4's 4-stream GR + 256-expert MoE architecture, safe-KL (`0.05`-nat)
+  single-layer EGV vectors stay subtle next to plain `presence_penalty`
+  (`0.35`–`0.45`) and `temperature` at `min_p: 0.05, top_k: 0`, so Qwen4
+  checkpoints do not ship an active `steering_axes/` sidecar by default
+  (`2.0.387+`). Only send `steering` when `/v1/models` actually advertises
+  `"steering"` in `capabilities` and populates `engine.steering` (when present,
+  post-prefill decode hooks preserve both APC prefix hits and MTP drafting
+  across mid-thread weight changes).
 - **Vision & video caching:**
   - Snap crops/frames to `engine.vision.patch_align_px` (`32`) and pad
     zero-MP4 `type: "video"` `frames` bursts to multiples of

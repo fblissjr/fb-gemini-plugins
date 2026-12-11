@@ -4,6 +4,16 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.42.1] - 2026-12-10
+
+### Changed
+
+- **`heylook-provider` (`v0.29.0` -> `v0.29.1`, verified against `heylookitsanllm 2.0.388`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/wire_reference.md`](skills/heylook-provider/skills/heylook-provider/references/wire_reference.md), [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), [`references/model_guidance.md`](skills/heylook-provider/skills/heylook-provider/references/model_guidance.md), and [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md) for `heylookitsanllm` `2.0.384`–`2.0.388`:
+    - Documented `2.0.387` graceful sentence/paragraph-boundary MLX `thinking.budget_tokens` close (`GracefulThinkingBudgetCriteria`: final 15% of budgets `>= 32`, hard cap at 100%, MTP stays active; budgets `< 32` and live `reasoning-end` stay immediate).
+    - Updated Qwen4 and Gemma 4 guidance in `model_guidance.md`: neither family ships an active `steering_axes/` sidecar by default (safe-KL `0.05`-nat single-layer EGV stays subtle next to plain `presence_penalty` / `temperature` + graceful `thinking.budget_tokens`); noted Qwen4 `256`–`384` graceful budget + concise-thinking pairing and Gemma 4 `2.0.386`–`2.0.388` runtime behavior (`non_rope_media_suffix_only`, sparse top-K Leviathan, load-time Q/K(/V) fusion, `T=1` fused Metal `Experts` on undrafted turns, nested `<model>/mtp/` QAT drafter).
+    - Noted `DELETE /api/applets/anatomy/runs/{run_id}` (`2.0.384+`) in `routes.md` and added `2.0.384`–`2.0.388` version boundaries in `older_servers.md`.
+
 ## [0.42.0] - 2026-12-10
 
 ### Added

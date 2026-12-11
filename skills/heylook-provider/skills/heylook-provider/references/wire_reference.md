@@ -96,8 +96,14 @@ names the match on the non-streaming body and on `message_delta.delta`.
 ### Thinking
 
 `thinking` is the template's thinking switch. A bool and Anthropic's object
-mean the same switch; the object may also carry `budget_tokens`, a hard cap
-the engine enforces on models with the `thinking_budget` capability. Gate on
+mean the same switch; the object may also carry `budget_tokens`, a ceiling
+the engine enforces on models with the `thinking_budget` capability. On MLX
+(`2.0.387+`) for `budget_tokens >= 32`, once reasoning enters the final 15% of
+the budget, `GracefulThinkingBudgetCriteria` closes cleanly on the next natural
+line/paragraph break or sentence boundary (guarding decimals, numbered lists,
+ellipses, inline backticks, abbreviations, and dotted code receivers) and falls
+back to a hard close at 100% so the cap is never exceeded while keeping MTP
+drafting active; budgets `< 32` and live `reasoning-end` remain immediate. Gate on
 that capability: its absence is not refused, the budget just is not
 guaranteed to cap (thinking off, a template with no thinking format, a gguf
 model where llama-server cannot find the template's thinking end tag). The
