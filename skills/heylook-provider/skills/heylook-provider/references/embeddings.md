@@ -30,6 +30,8 @@ modalities it takes, with **no `chat`**. So:
 | `normalization` | `l2` |
 | `video_audio` | `separate_audio_block`: a video embeds frames only |
 | `video_windows` | MLX and CoreAI ANE video models (`null` on gguf or models without video): `{max_seconds, sampling, default_sampling, supports_stride, max_windows}` for windowed video embeddings (`max_seconds` clamped to compiled text bucket on `coreai-ane`) |
+| `audio_windows` | MLX and CoreAI ANE audio models (`null` on gguf or models without audio): `{max_seconds, supports_stride, max_windows}` (`30.0`, `true`, `256`) for sliding windowed audio embeddings |
+| `vision_tokens` | Supported per-image soft-token budgets (`[140, 280]` derived from compiled vision tower shapes on `coreai-ane`, `[70, 140, 280, 560, 1120]` on MLX `EmbeddingGemma 2`, `null` on gguf or image-less models) |
 | `limits` | `{items, blocks_per_item, text_chars, media_bytes: {image, audio, video}, request_media_bytes}`, built from the schema the server enforces; read caps here rather than copying them |
 | `load_profile` | gguf only: the context and batch it loads with |
 
@@ -74,16 +76,31 @@ Pick prompt names, widths, and limits from this object, never from an example.
   decode 4 fps candidates and keep evenly spaced anchors plus the frames least
   like them within the window's duration-scaled frame budget, catching brief
   moments a fixed 1 fps grid steps over. A windowed item must hold **only**
-  that video block (`422` otherwise); `windows` on a non-video block is a `422`.
+  that video block (`422` otherwise).
+- **Windowed audio embeddings (MLX and CoreAI ANE; check `engine.embedding.audio_windows`; gguf answers 400):**
+  Add `"windows": {}` (or `{"seconds": N, "stride": S}`) to an `audio` block to
+  embed long clips past the `30.0 s` single-window ceiling. `seconds` defaults
+  to `30.0` (max `audio_windows.max_seconds`); `stride` defaults to `seconds`;
+  `sampling` is video-only and returns `422` on audio. Each window returns
+  `frame_times: []`. Clips `<= 30 s` return the whole-clip vector as primary
+  `embedding` (reusing window 0 if one window covers the clip); clips `> 30 s`
+  return the L2-normalized mean of all window embeddings as primary `embedding`.
+  A windowed item must hold **only** that audio block (`422` otherwise);
+  `windows` on `image` or `text` blocks is a `422`.
+- **Capability-gated `vision_tokens`:** Pass top-level `"vision_tokens": 280`
+  (or another value from `engine.embedding.vision_tokens`) to pin the per-image
+  soft-token budget across resolutions or runtimes (for example forcing `280` on
+  compact images on `coreai-ane` or `140` on MLX for cross-runtime alignment).
+  Unsupported values answer `400`; bool/float/`<= 0` answer `422`.
 - Omit `prompt_name` for no prefix; a named one is applied once, before the
   content. On `EmbeddingGemma 2`, apply `task:` prompt names (`SearchQuery`,
   `Document`, `Classification`, `Clustering`, `SentenceSimilarity`, etc.) to
   **text-only** items; omit `prompt_name` on single-media items and interleaved
   multimodal items (`[image, text]`, `[audio, text]`) so the model sees raw
   multimodal layout without a text-only task prefix.
-- **The body is strict.** Any field beyond `model`, `input` and `dimensions`
-  is a 422 (`extra_forbidden`), a sampler knob included. This is the reverse
-  of `/v1/messages`, which ignores unknown fields.
+- **The body is strict.** Any field beyond `model`, `input`, `dimensions` and
+  `vision_tokens` is a 422 (`extra_forbidden`), a sampler knob included. This is
+  the reverse of `/v1/messages`, which ignores unknown fields.
 
 ## Response
 
@@ -105,10 +122,10 @@ interchangeable. The server stores neither inputs nor vectors.
 | 401 | Server-wide access gate is enabled and `x-api-key` / `Authorization: Bearer` / session cookie is missing or invalid (`error.code = "auth_required"`) |
 | 403 | Unknown `Host` header (`allowed_hosts` fix in `detail`), or cross-origin / `same-site` `POST` (`error.code = "csrf_rejected"`) |
 | 404 | Unknown model id (the generation route says 400 for this) |
-| 400 | A chat model sent here (`Model does not support embeddings`); a modality, width, prompt name or `windows` (on gguf, `seconds > max_seconds`, or window count exceeding `max_windows` = 256) the model does not offer; undecodable media; input over the context |
+| 400 | A chat model sent here (`Model does not support embeddings`); a modality, width, `vision_tokens`, prompt name or `windows` (on gguf, `seconds > max_seconds`, or window count exceeding `max_windows` = 256) the model does not offer; undecodable media; input over the context |
 | 409 | Cancelled cooperatively |
-| 422 | Schema violation, including any extra field, non-positive/boolean `windows.seconds` or `windows.stride`, `windows` on a non-video block, or a windowed video item with other blocks |
-| 503 | Queue full (`error.code = "model_overloaded"` + `Retry-After`), or key file misconfigured (`error.code = "auth_misconfigured"`, do not retry) |
+| 422 | Schema violation, including any extra field, bool/non-positive `vision_tokens`, non-positive/boolean `windows.seconds` or `windows.stride`, `sampling` on audio `windows`, `windows` on an image/text block, or a windowed media item with other blocks |
+| 503 | Queue full (`error.code = "model_overloaded"` + `Retry-After`), transient Metal/ANE OOM (best-effort MLX cache clear + `Retry-After`), or key file misconfigured (`error.code = "auth_misconfigured"`, do not retry) |
 | 500 | Backend failure |
 
 A failure is atomic: no partial result.
