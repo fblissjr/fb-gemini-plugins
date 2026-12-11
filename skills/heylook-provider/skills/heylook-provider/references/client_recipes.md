@@ -15,7 +15,7 @@ and EXIF orientation, and `test_recipes.py` runs `apply_preset_to_request`,
 and URL-encoding assertions.
 The live-HTTP Python blocks and the TypeScript streaming client match the wire
 contract at the version in SKILL.md's frontmatter (schema-checked against
-`2.0.360`). The `sharp` recipe was not executed; its settings are
+`2.0.383`). The `sharp` recipe was not executed; its settings are
 transcribed from heylook's own frontend.
 
 That test extraction split is not bookkeeping. The Pillow recipe once shipped
@@ -442,7 +442,8 @@ resp = client.messages.create(
     system="You are concise.",
     messages=[{"role": "user", "content": "Summarize this."}],
     extra_headers={"X-Request-ID": req_id},
-    extra_body={"min_p": 0.05, "reasoning_effort": "medium"},
+    # Use a word from engine.thinking.depth.values (e.g. "low" on Qwen4; omit on boolean-only models like Gemma 4)
+    extra_body={"min_p": 0.05, "top_k": 0, "reasoning_effort": "low"},
 )
 ```
 

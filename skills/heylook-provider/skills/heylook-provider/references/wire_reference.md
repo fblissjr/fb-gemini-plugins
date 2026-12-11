@@ -68,7 +68,10 @@ layer each value came from (`sampler_sources`: `model | vendor | default`).
 
 A cascade field is **nullable with no default** in the generated schema
 (`anyOf` with `null`); a field with `"default": false` and no null member is a
-plain flag whose absence means `false`. `stream` is such a flag.
+plain flag whose absence means `false`. `stream` is such a flag. For per-family
+thinking-budget, sampler, steering, and caching guidance (Gemma 4 MoE/Dense,
+Qwen4 MoE, Muse-Glimmer, looped transformers, and audio/embedding placement),
+see `references/model_guidance.md`.
 
 ### Cross-engine penalty asymmetry
 

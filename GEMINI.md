@@ -41,7 +41,7 @@ fb-gemini-plugins/
 │   │   │       └── scripts/                 # Zero-dependency stdlib multiverse & audit CLI
 │   │   │           └── spec_matrix.py
 │   │   └── README.md                        # Plugin and multi-platform documentation
-│   ├── heylook-provider/                    # Local Apple Silicon LLM, embedding & audio server (heylookitsanllm) provider integration (v0.28.3)
+│   ├── heylook-provider/                    # Local Apple Silicon LLM, embedding & audio server (heylookitsanllm) provider integration (v0.29.0)
 │   │   ├── plugin.json                      # Native Antigravity plugin manifest
 │   │   ├── .claude-plugin/
 │   │   │   └── plugin.json                  # Claude Code plugin manifest (kept at identical version)
@@ -50,11 +50,12 @@ fb-gemini-plugins/
 │   │   ├── skills/
 │   │   │   └── heylook-provider/
 │   │   │       ├── SKILL.md                 # Self-contained skill (Antigravity + Gemini Spark + Claude Code)
-│   │   │       ├── references/              # Wire reference, version boundaries, routes, embeddings, audio, recipes & migrations
+│   │   │       ├── references/              # Wire reference, model guidance, version boundaries, routes, embeddings, audio, recipes & migrations
 │   │   │       │   ├── audio.md
 │   │   │       │   ├── client_recipes.md
 │   │   │       │   ├── embeddings.md
 │   │   │       │   ├── gemini_migration.md
+│   │   │       │   ├── model_guidance.md
 │   │   │       │   ├── older_servers.md
 │   │   │       │   ├── openai_wire.md
 │   │   │       │   ├── routes.md

@@ -4,6 +4,18 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.42.0] - 2026-12-10
+
+### Added
+
+- **`heylook-provider` (`v0.28.3` -> `v0.29.0`, verified against `heylookitsanllm 2.0.383`)**:
+  - Added [`references/model_guidance.md`](skills/heylook-provider/skills/heylook-provider/references/model_guidance.md) with per-family client guidance for **Gemma 4 MoE/Dense** (boolean-only thinking switch, curbing edit/JSON CoT latency ~2x with `thinking.budget_tokens: 512..1024` while keeping MTP active and visual grounding intact, why terse-thought prompting fails on Gemma 4 unlike Qwen4, avoiding `repetition_penalty > 1.05` on softcapped logits, `patch_align_px: 48` + image-first caching across render gaps, and QAT 4-bit `g32` vs 8-bit tradeoffs), **Qwen4 MoE** (`off|low|high|xhigh` trained tiers with `medium` untrained, `top_k: 0` + `min_p: 0.05` over vendor `top_k: 20`, pre-`GR Write` EGV `steering`, stochastic vs greedy evaluation), **Muse-Glimmer** (GGUF vs MLX penalty asymmetry), **looped transformers**, **bundled `--bundled` preset profiles**, and **Qwen3-TTS / CoreAI ANE placement**.
+
+### Changed
+
+- **`heylook-provider` (`v0.28.3` -> `v0.29.0`, verified against `heylookitsanllm 2.0.383`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/wire_reference.md`](skills/heylook-provider/skills/heylook-provider/references/wire_reference.md), [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md), [`references/client_recipes.md`](skills/heylook-provider/skills/heylook-provider/references/client_recipes.md), and [`README.md`](skills/heylook-provider/README.md) for `heylookitsanllm` `2.0.380`–`2.0.383`: documented `/loom` and `/loom.html` `307 -> /#/loom` redirects (`2.0.380`), the Steering Anatomy applet routes (`/api/applets/anatomy/runs*` in `2.0.380`, plus opt-in resident-model live capture `GET /api/applets/anatomy/status` and `POST /api/applets/anatomy/capture` in `2.0.383` with `201`/`409`/`400`/`503`/`499` semantics), updated the Anthropic SDK `extra_body` recipe away from `"medium"`, and cross-linked `references/model_guidance.md`.
+
 ## [0.41.3] - 2026-12-10
 
 ### Changed

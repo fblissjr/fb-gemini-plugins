@@ -1,0 +1,201 @@
+# Model-family guidance (samplers, thinking, steering & latency)
+
+Runtime discovery (`/v1/models` `capabilities` and `engine.*`) always outranks
+static assumptions: model ids are install-local, operators can override
+templates (`chat_template.heylook.jinja`) or defaults (`model.heylook.toml`),
+and any control must still be gated on `capabilities` and `engine`. Use this
+guide when tuning prompts, presets, thinking budgets, samplers, or caching for
+specific model families served by heylook.
+
+## Cross-family rules
+
+1. **Omit sampler fields you have no opinion on.** Unset fields resolve through
+   heylook's 4-layer cascade (global floor `temp=1.0, top_p=0.95,
+   max_tokens=16384` -> vendor `generation_config.json` / GGUF header ->
+   `model.heylook.toml` -> request). Hardcoding client defaults (like
+   `max_tokens: 1024` or `top_k: 40`) overrides vendor tuning on every call.
+2. **Never judge thinking bloat or speculative acceptance under greedy
+   `temperature: 0.0` alone.** Greedy decoding exaggerates `<think>` looping and
+   distorts MTP draft acceptance compared to stochastic vendor/production
+   sampling (`temperature: 1.0`, `min_p: 0.05` or `top_p: 0.95`).
+3. **Know what keeps MLX MTP speculative drafting active vs. what disables it:**
+
+| Feature / request parameter | MLX MTP drafting | Prefix cache (APC) | Notes |
+|---|---|---|---|
+| `temperature`, `top_p`, `top_k`, `min_p`, `seed` | **Active** | Preserved | Lossless Leviathan rejection sampling on non-greedy runs |
+| `presence_penalty`, `repetition_penalty` | **Active** (`kind == "mtp"`) | Preserved | MLX counts generated tokens only; GGUF includes prompt tail |
+| `thinking.budget_tokens` & live `reasoning-end` | **Active** | Preserved | Forces clean thought close and transitions directly to reply |
+| `steering` (`heylook_steering_axes_v1` / EGV) | **Active** | **100% preserved** | Post-prefill decode hook; bypasses `<think>` by default |
+| `response_format` (`json_schema` / `json_object`) | Disabled for turn | Preserved | Grammar masking forces undrafted decode |
+| `layer_contrast` (DoLa) / `loop_contrast` | Disabled for turn | Preserved | `layer_contrast` passes through `<think>` (`0.0`) until reply |
+| Prompts exceeding `draft_max_context` | Disabled for turn | Preserved | Reported in `performance.decoding.draft_blocked` |
+
+4. **Penalty hygiene across all families:**
+   - Prefer `presence_penalty` (`0.3`–`0.6` for prose; `0.0` for code, SQL, and
+     strict JSON where identifiers repeat verbatim) over `repetition_penalty`.
+   - Keep `repetition_penalty` at `1.0` for assistant chat, thinking turns, and
+     structured output: multiplicative logit scaling above `1.05` corrupts
+     whitespace, JSON braces, Markdown fences, and closing thought tags.
+   - When using `min_p` (e.g. `0.04`–`0.08`) for varied prose, explicitly send
+     `top_k: 0` so a vendor `generation_config.json` `top_k` ceiling (often `20`)
+     does not clip adaptive tail selection.
+
+---
+
+## Gemma 4 (`26B-A4B` MoE & `31B` Dense MLX + MTP)
+
+- **Boolean thinking switch only (no trained `reasoning_effort` tiers):**
+  Gemma 4 uses native `<|channel>thought\n...<channel|>` delimiters and exposes
+  a boolean thinking switch (`engine.thinking.switch`) with no depth tiers.
+  Never send `reasoning_effort` to Gemma 4 (`400`).
+- **Curbing edit & structured-output CoT latency (`thinking.budget_tokens`):**
+  Uncapped Gemma 4 MoE thinking frequently burns 1,000–5,000+ thought tokens on
+  multimodal prompt-expansion or JSON-editing tasks — often taking longer than
+  downstream image/video renders. Use engine-enforced `budget_tokens`:
+  - `thinking: {"type": "enabled", "budget_tokens": 512}` (or `512`–`1024`) is
+    the quality/latency sweet spot: it cuts wall latency roughly 2x while
+    keeping **MTP speculative drafting active**, maintaining zero-repair JSON
+    compliance, and preserving visual grounding (catching image-vs-prompt
+    contradictions that `thinking: false` misses).
+  - `thinking: false` (or `{"type": "disabled"}`) gives maximum speed (3x–4x+
+    faster) when no visual verification or multi-step reasoning is required, but
+    can blindly echo textual assumptions without auditing the image.
+  - **Prompting gotcha:** Unlike Qwen4, adding a "keep your thinking terse / do
+    not pre-draft inside thoughts" system instruction does **not** reliably
+    shorten Gemma 4's thinking trace (and can slightly increase thought length).
+    Bound Gemma 4 reasoning with `thinking.budget_tokens` or live
+    `POST /v1/requests/{id}/reasoning-end`, not system-prompt prose alone.
+- **Samplers & logit softcapping:**
+  - Vendor sampling (`temperature: 1.0`, `top_p: 0.95`, `top_k: 64`) works well
+    out of the box with MTP (`draft_block_size = 4`).
+  - Avoid `repetition_penalty > 1.05` on Gemma 4: multiplicative scaling interacts
+    poorly with `final_logit_softcapping` on JSON, code, and Markdown. Use
+    `presence_penalty` (`0.25`–`0.5`) for prose and `0.0` for strict schemas.
+  - `layer_contrast` (`0.6`–`1.1`) automatically mirrors Gemma 4's exact
+    softcap on the premature reference layer and bypasses `<think>`, though it
+    disables MTP for that turn.
+- **Vision geometry, prefix caching & multi-second render gaps:**
+  - Unlike dynamic-resolution Qwen VLMs, Gemma 4 encodes images at a fixed token
+    budget per image; snap client-side crops to `engine.vision.patch_align_px`
+    (`48`) to hit MLX's zero-resample fast path.
+  - For iterative image-editing pipelines (e.g. ComfyUI / prompt expanders),
+    keep top-level `system` byte-stable and place the reference image *ahead* of
+    varying per-request edit instructions (or pin it in `system_media`). On
+    `b1_runner`, prefix-scoped APC + `VisionFeatureCache` skips ViT and system
+    re-prefill across iterations, while bounded MLX `MetalKeepAlive` (default
+    `120` s) bridges 15–30 s downstream render gaps without GPU clock ramp-down.
+- **Checkpoint selection note (operator roster):**
+  When both 8-bit and Google QAT 4-bit (`group_size = 32`, vision BF16, router
+  8-bit) checkpoints are available with a matching `-mtp` drafter, the QAT 4-bit
+  build cuts memory and speeds up both prefill and decode without double-quant
+  degradation. Avoid deploying a checkpoint re-quantized from 8-bit down to
+  4-bit.
+
+---
+
+## Qwen4 MoE (`35B-A3B` MLX + MTP)
+
+- **Trained `reasoning_effort` tiers (`off`, `low`, `high`, `xhigh`):**
+  Read `engine.thinking.depth.values` and `depth.default` from `/v1/models`.
+  - Omitting `reasoning_effort` defaults to `high` on Qwen4's stock template.
+  - **`medium` is not a trained Qwen4 effort tier** (sending an unoffered word
+    answers `400` pre-stream).
+  - Use `reasoning_effort: "low"` for concise planning without full-depth wait,
+    `high` for complex coding/reasoning, and `thinking: false` (or `off`) for
+    immediate creative prose.
+  - Never combine `thinking: false` with a non-off `reasoning_effort` on
+    templates where `off_rejects_depth` is true (`400` pre-stream).
+- **Samplers & thinking brevity:**
+  - Vendor `generation_config.json` ships `temperature: 1.0, top_p: 0.95,
+    top_k: 20`. For expressive creative prose that stays instruction-faithful,
+    pass `top_k: 0, min_p: 0.05` (`top_p: 1.0`, `temperature: 1.0`) so `top_k: 20`
+    does not clip open lexical choices.
+  - Unlike Gemma 4, concise-thinking system instructions ("plan briefly in
+    thoughts; do not pre-draft the final prose inside `<think>`") work cleanly
+    on Qwen4 creative/prose turns while leaving math and logic verification
+    intact.
+- **Architecture-native pre-`GR Write` EGV `steering`:**
+  When `capabilities` includes `"steering"` and `engine.steering` is populated
+  (e.g. axes `entropy`, `anti_loop`, `brevity`), pass per-request
+  `steering: {"entropy": 0.5, "anti_loop": 0.4}` in `[-2.0, 2.0]`. Because the
+  hook injects right before Qwen4's `GR Write` branch gates during post-prefill
+  visible decode (`apply_in_thinking: false`), **both APC prefix hits and MTP
+  speculative drafting stay 100% active** across mid-thread weight changes.
+- **Vision & video caching:**
+  - Snap crops/frames to `engine.vision.patch_align_px` (`32`) and pad
+    zero-MP4 `type: "video"` `frames` bursts to multiples of
+    `engine.vision.temporal_patch_size` (`2`).
+  - For live voice + vision loops, warm trailing user media with
+    `POST /v1/cache/warm` (`open_final_user_turn: true`) while ANE STT runs in
+    parallel: heylook checkpoints Qwen4's hybrid recurrent/DeltaNet state right
+    after `<|vision_end|>` so the subsequent transcript turn runs as a tiny
+    pure-text suffix restore.
+
+---
+
+## Muse-Glimmer (`30B` GGUF vs. MLX)
+
+- **Immediate direct mode:** Uses recipient channels (`to=self` / `to=user`) and
+  defaults to `enable_thinking: false` for immediate prose without a reasoning
+  pause.
+- **MLX vs. GGUF control parity:** Gate contrastive and steering controls on
+  `capabilities` (`layer_contrast`, `steering` are MLX-only and absent on
+  GGUF). On GGUF (`llama-server`), remember penalties inspect the prompt tail
+  (`repeat_last_n`), so keep `presence_penalty` gentler (`0.2`–`0.4`) than on
+  MLX (`0.3`–`0.6`).
+
+---
+
+## Looped Transformers (`loop_config.num_passes > 1`, MLX)
+
+- **Depth-only thinking:** Exposes `reasoning_effort` tiers (e.g. `none`
+  through `xhigh`, where `none` is in `engine.thinking.depth.off`) with no
+  separate boolean `enable_thinking` switch (`client_recipes.md`, Thinking
+  control).
+- **`loop_contrast` instead of `layer_contrast`:** Advertises `loop_contrast`
+  (`0.6`–`1.2`), mutually exclusive with `layer_contrast`. Disables drafting for
+  that turn while preserving prefix cache via speculative rollback.
+
+---
+
+## Bundled starter presets (`heylook presets sync --bundled`)
+
+Operators can load 13 settings-only starter presets (zero `system_prompt`, so
+they compose via the override-box rule over any caller prompt). Useful reference
+profiles when building client presets:
+
+| Goal | Bundled preset | Key settings | MTP active |
+|---|---|---|---|
+| Vendor-aligned general chat | `normal` | `temp 1.0`, `top_p 0.95`, `max_tokens 16000` (omits `top_k`/thinking) | Yes |
+| Exact code, SQL, schemas | `precise-code` | `temp 0.2`, `top_p 0.9`, `top_k 20`, `presence 0.0`, thinking on | Yes |
+| Low-latency direct Q&A | `fast-direct` | `temp 0.7`, `top_p 0.8`, `top_k 20`, `presence 0.5`, thinking off | Yes |
+| Capped-scratchpad (ideal for Gemma 4) | `creative-sketch` | `temp 1.05`, `top_p 0.95`, `min_p 0.05`, `top_k 0`, `presence 0.4`, thinking on + `budget_tokens 512` | Yes |
+| Expressive prose at full MTP speed | `creative-storyteller-fast` | `temp 1.15`, `top_p 0.95`, `min_p 0.05`, `top_k 0`, `presence 0.55`, `reasoning_effort: "low"` | Yes |
+| Plotted prose with anti-cliche DoLa | `creative-plotted-noir` | `temp 1.0`, `top_p 0.95`, `min_p 0.05`, `top_k 0`, `presence 0.35`, `low`, `layer_contrast 0.95` | No (`DoLa`) |
+| Zero-thinking vivid / anti-cliche | `creative-polished` / `creative-dola` / `creative-razor-voice` | `temp 1.0`, `min_p 0.05`, `top_k 0`, `presence 0.4`, thinking off (`+ layer_contrast 0.75` or `1.35`) | `polished` only |
+
+When dialing `layer_contrast > 1.1`, keep `temperature <= 1.05` and
+`min_p >= 0.05` so amplified mid-rank tokens stay coherent.
+
+---
+
+## Audio & embedding placement quick guide
+
+Full contracts live in `references/audio.md`, `references/embeddings.md`, and
+`references/routes.md` (Parallel residency pools):
+
+- **STT:** Prefer `engine.audio.compute == "ane"` (`coreai-ane`, e.g. Cohere
+  Transcribe Nano or Parakeet on Apple Neural Engine) over `mlx-audio` STT so
+  transcription and stateless `acoustics` run off Metal and never contend with
+  LLM prefill/decode or TTS.
+- **TTS (`Qwen3-TTS`):** Prefer a donor-backed `CustomVoice` row advertising
+  `voice_cloning` + `tts_instruct` + `tts_prosody` so built-in and cloned voices
+  share one resident model. Vary mood clause-by-clause with `prosody` /
+  `prosody_end` while omitting `instruct` so every turn hits
+  `TalkerPrefixCache` (`X-Audio-Voice-Cache: prefix_hit`).
+- **Embeddings (`EmbeddingGemma 2`):** Prefer `engine.runtime.value ==
+  "coreai-ane"` (`engine.embedding.compute == "ane"`) during live chat so
+  background indexing never evicts the resident GPU LLM. Read
+  `max_input_tokens` (up to `2048` on multi-function ANE builds) and
+  `video_windows.{max_seconds, max_windows, supports_stride}` dynamically from
+  `/v1/models`, and never mix ANE and MLX vectors in the same index.

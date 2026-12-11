@@ -409,3 +409,9 @@ the range spans.
   static assets instead of six (before `/css/tokens.css` and
   `/css/primitives.css`), and browser `Accept: text/html` requests to `/api/*`
   could receive an HTML login redirect instead of JSON `401`.
+- **Before 2.0.380** `/loom` and `/loom.html` served a standalone HTML page
+  rather than returning `307` -> `/#/loom`, and `/api/applets/anatomy/runs*`
+  did not exist on the main server.
+- **Before 2.0.383** `/api/applets/anatomy/status` and
+  `POST /api/applets/anatomy/capture` (resident-model live anatomy capture) did
+  not exist.

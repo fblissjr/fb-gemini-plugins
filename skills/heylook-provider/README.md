@@ -155,9 +155,11 @@ containerless PCM16 TTS (`/v1/audio/speech`) with simultaneous cloning,
 (`/v1/audio/voices`). That list is hand-maintained and
 has shipped incomplete, so the skill defers to the server's `/openapi.json`.
 
-Beyond the skill body: reference files (full wire reference, every heylook
+Beyond the skill body: reference files (full wire reference, per-family model
+guidance for Gemma 4 MoE/Dense, Qwen4 MoE, Muse-Glimmer, looped transformers,
+Qwen3-TTS, and CoreAI ANE, every heylook
 route grouped by who calls it, with the SQLite-backed conversation store's
-differences from `/v1/messages`, native audio STT/TTS/voices reference, every
+differences from `/v1/messages` and the v4 Anatomy applet endpoints, native audio STT/TTS/voices reference, every
 version boundary for servers older than the verified one, porting off the
 removed OpenAI route, Gemini migration, and client code run against a live
 server: streaming, a cancellable non-streaming call, the conversation store,
