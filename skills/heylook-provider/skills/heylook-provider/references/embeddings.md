@@ -86,7 +86,12 @@ Pick prompt names, widths, and limits from this object, never from an example.
   `embedding` (reusing window 0 if one window covers the clip); clips `> 30 s`
   return the L2-normalized mean of all window embeddings as primary `embedding`.
   A windowed item must hold **only** that audio block (`422` otherwise);
-  `windows` on `image` or `text` blocks is a `422`.
+  `windows` on `image` or `text` blocks is a `422`. On MLX, `audio.windows`
+  tail-pads slices to 640-sample (`40 ms`) SSCP stride multiples (matching
+  `coreai-ane`), whereas non-windowed MLX audio runs upstream unpadded
+  (`~0.987` cosine on a short ragged `1.3 s` clip; identical on exact 40 ms
+  multiples) — avoid mixing windowed and non-windowed MLX vectors for short
+  ragged clips inside the same index.
 - **Capability-gated `vision_tokens`:** Pass top-level `"vision_tokens": 280`
   (or another value from `engine.embedding.vision_tokens`) to pin the per-image
   soft-token budget across resolutions or runtimes (for example forcing `280` on
@@ -122,7 +127,7 @@ interchangeable. The server stores neither inputs nor vectors.
 | 401 | Server-wide access gate is enabled and `x-api-key` / `Authorization: Bearer` / session cookie is missing or invalid (`error.code = "auth_required"`) |
 | 403 | Unknown `Host` header (`allowed_hosts` fix in `detail`), or cross-origin / `same-site` `POST` (`error.code = "csrf_rejected"`) |
 | 404 | Unknown model id (the generation route says 400 for this) |
-| 400 | A chat model sent here (`Model does not support embeddings`); a modality, width, `vision_tokens`, prompt name or `windows` (on gguf, `seconds > max_seconds`, or window count exceeding `max_windows` = 256) the model does not offer; undecodable media; input over the context |
+| 400 | A chat model sent here (`Model does not support embeddings`); a modality, width, `vision_tokens`, prompt name or `windows` (on gguf, `seconds > max_seconds`, or window count exceeding `max_windows` = 256) the model does not offer; literal media placeholder tokens (`<|image|>`, `<|video|>`, `<|audio|>`) in a text block paired with media; undecodable media; input over the context |
 | 409 | Cancelled cooperatively |
 | 422 | Schema violation, including any extra field, bool/non-positive `vision_tokens`, non-positive/boolean `windows.seconds` or `windows.stride`, `sampling` on audio `windows`, `windows` on an image/text block, or a windowed media item with other blocks |
 | 503 | Queue full (`error.code = "model_overloaded"` + `Retry-After`), transient Metal/ANE OOM (MLX clears its cache on the worker; ANE returns `503` without touching MLX; both send `Retry-After`), or key file misconfigured (`error.code = "auth_misconfigured"`, do not retry) |
@@ -164,15 +169,21 @@ in total.
     `video_windows.max_seconds` dynamically from `/v1/models` rather than
     hardcoding legacy `512` / `3.0` limits. `DELETE /v1/requests/{id}` forwards
     cancellation to the worker (`499` -> HTTP `409`).
-  - **Cross-runtime alignment (`vision_tokens`):** Leaving `vision_tokens` unset
-    lets compact `<= 672px` images run in ANE's `140`-token bucket while MLX/GPU
-    defaults to `280` tokens (`~0.977` cosine). Pinning a shared `vision_tokens`
-    budget (e.g. `140` or `280`, chosen from the intersection of both hosts'
+  - **Cross-runtime alignment (`vision_tokens` & aspect buckets):** Leaving
+    `vision_tokens` unset lets compact `<= 672px` images run in ANE's
+    `140`-token bucket while MLX/GPU defaults to `280` tokens (`~0.977`
+    cosine). Pinning a shared `vision_tokens` budget (e.g. `140` or `280`,
+    chosen from the intersection of both hosts'
     `engine.embedding.vision_tokens`) brings FP16 CoreML ANE and BF16 MLX/CUDA
-    into the same cosine space across text, image, and audio (`0.994–0.9999`),
-    making heterogeneous failover interchangeable; when mixing defaults or
-    unmatched budgets, key stored vectors by `(model_id, runtime, dimensions,
-    vision_tokens)`.
+    into the same cosine space across text, audio, and bucket-matched images
+    (`0.994–0.9999`). Note that `coreai-ane` Vision compiles 6 static aspect
+    buckets (`480x672`, `672x480`, `528x528` for `140`; `672x960`, `960x672`,
+    `768x768` for `280`), whereas MLX resizes to arbitrary 48 px-aligned aspect
+    ratios: non-bucket aspects such as 16:9 (`1920x1080`) or tall `9:19.5`
+    phone screenshots stretch to the nearest ANE bucket (`~0.970–0.987` cosine
+    vs MLX). Pre-crop/aspect-normalize extreme ratios if heterogeneous failover
+    must stay interchangeable, or key stored vectors by `(model_id, runtime,
+    dimensions, vision_tokens)`.
 
 Send a fresh `X-Request-ID` on every request; `DELETE /v1/requests/{id}`
 cancels cooperatively across all runtimes, though a forward already executing

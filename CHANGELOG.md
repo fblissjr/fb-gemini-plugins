@@ -4,6 +4,16 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.1] - 2026-12-12
+
+### Changed
+
+- **`heylook-provider` (`v0.30.0` -> `v0.30.1`)**:
+  - Updated [`references/embeddings.md`](skills/heylook-provider/skills/heylook-provider/references/embeddings.md) with three empirical `EmbeddingGemma 2` integration caveats:
+    - Clarified `coreai-ane` Vision's 6 static aspect buckets (`480x672`/`672x480`/`528x528` and `672x960`/`960x672`/`768x768`) vs. MLX's arbitrary 48 px-aligned resize (`0.994–0.9999` on bucket-matched aspects vs. `~0.970–0.987` on extreme 16:9 / `9:19.5` aspect ratios).
+    - Documented that literal media placeholder tokens (`<|image|>`, `<|video|>`, `<|audio|>`) in text blocks paired with media return `400` on both MLX and `coreai-ane`.
+    - Noted MLX `audio.windows` 640-sample (`40 ms`) SSCP tail padding vs. unpadded non-windowed MLX audio on short ragged (`< 30 s`) clips (`~0.987` cosine at `1.3 s`, exact on 40 ms multiples).
+
 ## [0.43.0] - 2026-12-12
 
 ### Added
