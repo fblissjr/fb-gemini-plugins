@@ -16,7 +16,7 @@ and EXIF orientation, and `test_recipes.py` runs `build_preset_sync_body`,
 and URL-encoding assertions.
 The live-HTTP Python blocks and the TypeScript streaming client match the wire
 contract at the version in SKILL.md's frontmatter (schema-checked against
-`2.0.418`). The `sharp` recipe was not executed; its settings are
+`2.0.422`). The `sharp` recipe was not executed; its settings are
 transcribed from heylook's own frontend.
 
 That test extraction split is not bookkeeping. The Pillow recipe once shipped
@@ -351,7 +351,7 @@ httpx.delete(f"{base}/v1/conversations/{conv['id']}", timeout=10)
 ## Python: syncing and resolving presets
 
 `/v1/messages` stays strictly stateless (`preset`, `preset_id`, and `sampler`
-all return `422`). On `2.0.418+`, use `POST /v1/presets/sync` for rename-safe
+all return `422`). On `2.0.419+`, use `POST /v1/presets/sync` for rename-safe
 3-way preset syncing (`external_key` + `seeded_sha256 == prompt_sha256` via
 `auto_update: true`) and `POST /v1/presets/resolve` (or
 `GET /v1/presets/{id_or_key}/resolve?model=<id>`) to chain one or more presets
@@ -488,7 +488,7 @@ def get_preset(base: str, id_or_key: str, *, api_key: str | None = None) -> dict
 ### Offline / legacy client-side preset expansion
 
 When expanding a preset locally (offline or against servers older than
-`2.0.418`), follow heylook's **override-box rule**: a preset with a `null` or
+`2.0.419`), follow heylook's **override-box rule**: a preset with a `null` or
 empty (`""`) `system_prompt` makes no claim on the prompt — applying it leaves
 any existing `system` prompt untouched rather than blanking it. `model_row` is
 the model's row from `/v1/models`.

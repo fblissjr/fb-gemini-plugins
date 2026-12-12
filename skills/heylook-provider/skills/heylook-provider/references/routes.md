@@ -207,7 +207,7 @@ integration workflow:
    omitted knobs.
 
 If you expand a preset manually (e.g. offline or against servers older than
-`2.0.418`), follow the override-box rule, rename `enable_thinking` and
+`2.0.419`), follow the override-box rule, rename `enable_thinking` and
 `thinking_budget_tokens` into `thinking`, and drop unoffered `reasoning_effort`
 before posting (`client_recipes.md`, Expanding and resolving presets). A preset
 stores only the fields it pins, so absent fields still fall to the server
@@ -221,7 +221,7 @@ presets via `--bundled`) with composable `--insert-md` blocks via `heylook
 presets sync` (`2.0.343+`; `--bundled` in `2.0.357+`; `system_media` +
 `--sync-params` vs `--reset-params` in `2.0.362+`; bundled creative presets pin
 `top_k: 0` from `2.0.377+` and `top_p: 1.0` with graceful budgets from
-`2.0.418+`).
+`2.0.419+`).
 
 ## Model administration (admin)
 
@@ -253,7 +253,7 @@ required); `seed` and `system_prompt` are forbidden on model configs.
 
 | Route | Purpose |
 |---|---|
-| `GET/HEAD /health` | Unauthenticated liveness check returning only `{"status": "ok"}` (exempt from the access gate; reveals no version, hardware, or models) |
+| `GET/HEAD /health` | Unauthenticated liveness check returning `200 {"status": "ok"}`, or HTTP `503 {"status": "stalled"}` (`2.0.422+`) if an active generation worker stalls past `HEYLOOK_WORKER_STALL_SECONDS` (`300s` default; idle never stalls; `<= 0` disables; exempt from the access gate with zero extra fields disclosed) |
 | `GET/HEAD/POST /login`, `POST /logout` | Browser session sign-in (`heylook_session` cookie; per-peer 10/60s `429` rate limit + safe same-origin `?next=`) and server-side session revocation (`include_in_schema=False`; API clients send `x-api-key` or `Authorization: Bearer` directly instead) |
 | `POST /v1/cache/clear` (admin) | Clear prompt and vision caches for one model or all |
 | `POST /v1/data/clear` (admin) | Delete every conversation and message (`{conversations_deleted}`). Presets survive |

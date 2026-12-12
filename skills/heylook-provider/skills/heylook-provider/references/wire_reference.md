@@ -30,7 +30,7 @@ schema to confirm a bound.
   "presence_penalty":        0.0,   // 0.0 .. 2.0
   "loop_contrast":           0.0,   // 0.0 .. 2.0 (looped-transformer MLX models; disables speculative drafting while active)
   "layer_contrast":          0.0,   // 0.0 .. 2.0 (non-looped MLX DoLa; passthrough inside <think>, disables speculative drafting while active)
-  "seed":                    12345, // 0 .. 4294967294 (0xFFFFFFFE; 422 outside — identical across MLX and gguf)
+  "seed":                    12345, // 0 .. 4294967294 (0xFFFFFFFE; 422 outside; stateless per-request mx.random.key on MLX 2.0.422+)
 
   // ending
   "stop_sequences":          ["\n\nUser:"],  // up to 16 strings, 1..256 chars each
@@ -377,6 +377,14 @@ structuring governs cache hit rates:
   vision_cached_images, vision_total_images, elapsed_ms, open_final_user_turn}`.
   Exact cached prefixes return immediately with `processed_tokens: 0`; send a
   fresh `X-Request-ID` and cancel via `DELETE /v1/requests/{id}`.
+- **Next-turn/agent-step checkpoints & mid-prefill abort retention (`v2.0.422+`)**:
+  on hybrid recurrent models (Qwen3.5, Qwen4), MLX probes one synthetic next
+  user turn (and next agent step on tool tails) to snapshot automatic
+  `common_prefix - 1` boundary checkpoints before `<think>` stripping or
+  generation-header rewrites. Cancelling mid-prefill (`DELETE /v1/requests/{id}`
+  or stream disconnect) retains already-completed prefill chunks (plus
+  MTP/DFlash drafter prefiller state) in `PrefixCacheStore` so an immediate
+  retry with an edited tail reuses already-prefilled KV.
 - **Template stability & diagnostics**: read `engine.template.prefix_stable`
   beforehand, and inspect `usage.cache_read_input_tokens` +
   `performance.cache` (`outcome`, `cause`, `cached_tokens`,
@@ -518,7 +526,7 @@ not apply is `null` in both modes.
 | `thinking_duration_ms`, `content_duration_ms` | Time from the first emitted segment of each kind to its end, in both modes. `0` is a real value: under one millisecond, as when a short answer is released in one piece |
 | `peak_memory_gb` | MLX only: generation on gguf runs in a subprocess that does not report it |
 | `cache` | `{prompt_tokens, cached_tokens, processed_tokens, outcome, cause, reason, vision_cached_images, vision_total_images}`; `outcome` is `reused`, `miss` or `ineligible`; `vision_cached_images` / `vision_total_images` report per-image/video ViT hits on `b1_runner`; see Multi-turn history and prompt caching for `cause` values |
-| `speculative` | When a drafter ran: `{drafted, accepted, emitted, acceptance_rate, draft_share}`; the two rates are different quantities. MLX drafts too (a sibling drafter folder, nested `<model>/mtp/`, quantized `*-MTP-<quant>` folder since `v2.0.269`, or a `"built-in MTP head"` in the checkpoint's own weights) and reports `accepted`, `emitted` and `draft_share`; `drafted` and `acceptance_rate` are null there, since only gguf knows the drafter's proposals. On MLX `kind == "mtp"` drafters (`v2.0.250`–`v2.0.251`; owned `b1_runner` `SpeculativeSession` since `v2.0.269`, clamping stop tokens before cache commit and persisting stateful drafter KV across turns), `presence_penalty`, `repetition_penalty`, `thinking.budget_tokens`, and non-greedy sampling (via lossless Leviathan rejection sampling since `v2.0.249`) all draft; structured output (`response_format`), logit bias, penalties on non-MTP drafters (`dflash`), and prompts exceeding `draft_max_context` (`v2.0.246`) run undrafted and carry no `performance.speculative` |
+| `speculative` | When a drafter ran: `{drafted, accepted, emitted, acceptance_rate, draft_share}`; the two rates are different quantities. MLX drafts too (a sibling drafter folder, nested `<model>/mtp/`, quantized `*-MTP-<quant>` folder since `v2.0.269`, built-in MTP head, or opt-in `DFlash` / causal sliding-window `DFlash2` on `b1_runner` since `v2.0.421`) and reports `accepted`, `emitted` and `draft_share`; `drafted` and `acceptance_rate` are null there, since only gguf knows the drafter's proposals. On MLX `b1_runner`, both `kind == "mtp"` and `kind == "dflash"` persist stateful drafter KV in `PrefixCacheStore` / `/v1/cache/warm` and support `presence_penalty`, `repetition_penalty`, `thinking.budget_tokens`, and non-greedy sampling via Sun et al. lossless block verification (`v2.0.421+`; `Qwen4-35B-A3B` keeps fused-MoE MTP as default while supporting `DFlash2` opt-in). Structured output (`response_format`), logit bias, `layer_contrast`/`loop_contrast`, and prompts exceeding `draft_max_context` (`v2.0.246`) run undrafted and carry no `performance.speculative` |
 | `decoding` | When decoding modifiers or draft blockers applied (`v2.0.340+`): `{layer_contrast, layer_contrast_ref_layer, loop_contrast, draft_blocked}` (`draft_blocked`: `"layer_contrast" | "loop_contrast" | "logits_processor" | "max_context"`) |
 
 Time to first token is not returned in either mode. On a stream, time the
@@ -536,7 +544,7 @@ Aggregates are at `GET /v1/performance/profile/{1h|6h|24h|7d}`.
 | 409 | Conflict or unloaded model: a conversation-store write while that conversation is generating, a preset `name` or `external_key` collision on create/update/`POST /v1/presets/sync`, or `/image-plan`/`/prompt`/`/snapshot` asked of an unloaded model | `{"error":{"code":"generation_in_progress"}}` for conversation writes (restore the user's text and retry after the run ends), or `detail` naming the collision / unloaded model |
 | 422 | Body failed validation: a refused/retired field (`logprobs`, `top_logprobs`, `preset`, `preset_id`, `sampler`, `vision_tokens`, `steering`, `show_special_tokens: true`, misspellings), an out-of-range value (e.g. `seed` outside `0..4294967294`), a media block with no payload | FastAPI validation detail |
 | 500 | Model exists but failed to load, or a gguf decode failed | message in `detail`; a gguf load failure quotes llama-server's own error after `llama-server said:`. Show it, never string-match it |
-| 503 | Backpressure (`{"error":{"code":"model_overloaded"}}` with `Retry-After` and `X-RateLimit-*`; `error.message` names the blocking models — show it and retry with backoff), **or** misconfigured key file (`{"error":{"code":"auth_misconfigured"}}`, no `Retry-After` — key file has group/other permissions or is empty; fail fast, do not retry) | `error.code` distinguishes queue backpressure from key misconfiguration |
+| 503 | Backpressure (`{"error":{"code":"model_overloaded"}}` with `Retry-After` and `X-RateLimit-*`; `error.message` names the blocking models — show it and retry with backoff), active generation worker stall on `GET`/`HEAD /health` (`{"status": "stalled"}` past `HEYLOOK_WORKER_STALL_SECONDS`, default `300s`, `2.0.422+`), **or** misconfigured key file (`{"error":{"code":"auth_misconfigured"}}`, no `Retry-After` — key file has group/other permissions or is empty; fail fast, do not retry) | `error.code` (or `/health` `status: "stalled"`) distinguishes queue backpressure, worker stall, and key misconfiguration |
 
 400 means pick a different model or input; 500 means that model is broken. A
 400 is recoverable by falling back to another id, a 500 is not.
@@ -550,7 +558,7 @@ which `/v1/admin/config` reads and writes), one pure ASGI gate
 (`AccessGateMiddleware`) covers **every** route, static frontend asset, and
 streaming response with **zero source-IP exemptions** (reverse proxies and
 `tailscale serve` forward external clients from LAN IPs and `127.0.0.1`). Only
-`GET/HEAD /health` (`{"status": "ok"}`), `GET/HEAD/POST /login`, and `/login`'s
+`GET/HEAD /health` (`200 {"status": "ok"}`, or `503 {"status": "stalled"}` on `2.0.422+` when an active generation worker stalls past `HEYLOOK_WORKER_STALL_SECONDS`, default `300s`; idle never stalls), `GET/HEAD/POST /login`, and `/login`'s
 six static assets (`/css/tokens.css`, `/css/primitives.css`, `/css/app.css`,
 `/js/login.js`, `/icon.svg`, `/favicon.ico`) are unauthenticated. `/v1/*` and
 `/api/*` always return JSON `401` (never an HTML redirect to `/login`). If a key file has group/other permission bits set or is
@@ -642,8 +650,12 @@ non-streaming request writes nothing until done and does not poll for
 disconnects, so an abandoned run keeps the GPU and blocks the queue. Call
 DELETE.
 
-**Cancellation is cooperative**: an abort flag checked between tokens, then a
-normal unwind. A partial run against a conversation persists what it produced.
+**Cancellation is cooperative**: an abort flag checked between tokens and
+between prefill chunks, then a normal unwind. On MLX `b1_runner` (`2.0.422+`),
+a mid-prefill abort preserves completed prefill chunks (plus MTP/DFlash drafter
+prefiller state) in the prefix cache so an immediate retry with an edited tail
+reuses already-prefilled KV. A partial run against a conversation persists what
+it produced.
 
 ### Ending thinking early
 

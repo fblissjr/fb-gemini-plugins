@@ -22,18 +22,24 @@ specific model families served by heylook.
    `temperature: 0.0` alone.** Greedy decoding exaggerates `<think>` looping and
    distorts MTP draft acceptance compared to stochastic vendor/production
    sampling (`temperature: 1.0`, `min_p: 0.05` or `top_p: 0.95`).
-3. **Know what keeps MLX MTP speculative drafting active vs. what disables it:**
+3. **Know what keeps MLX speculative drafting (`mtp` & `dflash` / `DFlash2` on `b1_runner`) active vs. what disables it:**
 
-| Feature / request parameter | MLX MTP drafting | Prefix cache (APC) | Notes |
+| Feature / request parameter | MLX drafting (`mtp` & `dflash`) | Prefix cache (APC) | Notes |
 |---|---|---|---|
-| `temperature`, `top_p`, `top_k`, `min_p`, `seed` | **Active** | Preserved | Lossless Leviathan rejection sampling on non-greedy runs |
-| `presence_penalty`, `repetition_penalty` | **Active** (`kind == "mtp"`) | Preserved | MLX counts generated tokens only; GGUF includes prompt tail |
-| `thinking.budget_tokens` & live `reasoning-end` | **Active** | Preserved | Forces clean thought close and transitions directly to reply |
+| `temperature`, `top_p`, `top_k`, `min_p`, `seed` | **Active** | Preserved | Lossless **Sun et al. block verification** (`2.0.421+`); stateless per-request `mx.random.key` (`2.0.422+`) |
+| `presence_penalty`, `repetition_penalty` | **Active** (`mtp` & `dflash`) | Preserved | MLX counts generated tokens only; GGUF includes prompt tail |
+| `thinking.budget_tokens` & live `reasoning-end` | **Active** (`mtp` & `dflash`) | Preserved | Forces clean thought close and transitions directly to reply; `/v1/cache/warm` persists drafter KV |
 | `response_format` (`json_schema` / `json_object`) | Disabled for turn | Preserved | Grammar masking forces undrafted decode |
 | `layer_contrast` (DoLa) / `loop_contrast` | Disabled for turn | Preserved | `layer_contrast` passes through `<think>` (`0.0`) until reply |
 | Prompts exceeding `draft_max_context` | Disabled for turn | Preserved | Reported in `performance.decoding.draft_blocked` |
 
-4. **Penalty hygiene across all families:**
+4. **Sampler speed & penalty hygiene across all families:**
+   - **Wide-vocab Metal sampling (`2.0.422+`):** MLX runs a 2-stage chunked
+     Metal `top_k` + fused `logsumexp` kernel (`1 <= K <= 64`), exactness-checked
+     top-512 sparse `top_p` (keeping `top_k: 0, 0 < top_p < 1` on sparse block
+     verify), and zero-sort log-space `min_p`, so `top_k`, `top_p`, and `min_p`
+     are all fast on wide-vocab models (`248K` Qwen4 / `262K` Gemma 4) without
+     full-vocab sort overhead.
    - Prefer `presence_penalty` (`0.3`–`0.6` for prose; `0.0` for code, SQL, and
      strict JSON where identifiers repeat verbatim) over `repetition_penalty`.
    - Keep `repetition_penalty` at `1.0` for assistant chat, thinking turns, and
@@ -129,6 +135,18 @@ specific model families served by heylook.
     `thinking: {"type": "enabled", "budget_tokens": 256}` (or `256`–`384`): on
     `2.0.387+` MLX closes cleanly at a sentence or paragraph boundary in the
     final 15% of the cap while keeping MTP active.
+- **MLX runtime, drafting & parsers (`2.0.421`–`2.0.422+`):**
+  - Default Qwen4 `b1_runner` runs pure-JIT fused routed+shared MoE Metal
+    kernels and QSA short-context skip with fixed-block MTP (`bs=3`) and Sun et
+    al. lossless block verification; opt-in causal sliding-window `DFlash2`
+    (`HEYLOOK_DFLASH_QUANT=4`, causal default `bs=4`) is also supported on
+    `b1_runner` with `PrefixCacheStore` persistence and penalties while
+    fused-MoE MTP remains default.
+  - Hardened Qwen4 thinking parsers (`allow_open` / `strip_leading_open` prevent
+    spurious mid-reply thought reopens when thinking is off or continuing) and
+    streaming line-anchored XML `<tool_call>` parsing handle Qwen4 tool loops
+    cleanly; load-time PLE n-gram hash-seed verification (`2.0.422+`) fails
+    loudly on misconfigured repacks.
 - **Vision & video caching:**
   - Snap crops/frames to `engine.vision.patch_align_px` (`32`) and pad
     zero-MP4 `type: "video"` `frames` bursts to multiples of

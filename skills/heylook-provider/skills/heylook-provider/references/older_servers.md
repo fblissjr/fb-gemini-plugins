@@ -463,7 +463,10 @@ the range spans.
   errors into retryable HTTP `503` with `Retry-After` (in `2.0.415`, MLX OOM
   cache cleanup runs on the pinned worker thread under `_gen_gate` and ANE OOMs
   leave MLX untouched).
-- **Before 2.0.418** per-model `model.heylook.toml` defaults did not accept
+- **Before 2.0.418** `coreai-ane` `EmbeddingGemma 2` AudioANE Conformer causal
+  masking had a 13-key off-by-one (`<= 12` instead of `< 12` past keys) and
+  zero-frame video decodes in `/v1/embeddings` were unguarded.
+- **Before 2.0.419** per-model `model.heylook.toml` defaults did not accept
   `thinking_budget_tokens` or `repetition_context_size`, `thinking.budget_tokens:
   0` returned `422` (`ge=1`) rather than acting as the explicit uncap sentinel,
   and `preset_id` on `/v1/messages` was silently ignored rather than refused
@@ -475,3 +478,21 @@ the range spans.
   presets also pinned `top_p: 0.95` and omitted thinking budgets on
   `creative-brainstorm`, `creative-storyteller-fast`, and
   `creative-plotted-noir`.
+- **Before 2.0.420** `coreai-ane` `EmbeddingGemma 2` Vision used 6 static aspect
+  buckets (`4:3`/`3:2`, `1:1`, `3:4`/`2:3`) rather than 10 buckets covering
+  exact 16:9 (`384x720`, `576x1056`) and 9:16 (`720x384`, `1056x576`) inputs.
+- **Before 2.0.421** MLX `b1_runner` did not run `DFlash` / `DFlash2` drafters
+  with `PrefixCacheStore` persistence and penalties, non-greedy verification
+  used single-step Leviathan rather than Sun et al. lossless block verification,
+  Qwen4 MoE lacked pure-JIT fused kernels and QSA short-context skip, and Qwen4
+  thinking / streaming XML `<tool_call>` parsers lacked `allow_open` /
+  `strip_leading_open` guards and line-anchored XML scanning.
+- **Before 2.0.422** MLX `seed` mutated global `mx.random.seed` rather than
+  using stateless per-request `mx.random.key`, wide-vocab `top_k`/`top_p`/`min_p`
+  lacked 2-stage Metal `top_k` + top-512 sparse `top_p` + zero-sort `min_p`,
+  mid-prefill aborts discarded completed prefill chunks instead of retaining
+  them in `PrefixCacheStore`, hybrid recurrent models lacked automatic
+  next-turn/agent-step prefix checkpoints (`common_prefix - 1`), and
+  `GET`/`HEAD /health` always returned `200 {"status": "ok"}` without `503
+  {"status": "stalled"}` active-worker stall detection
+  (`HEYLOOK_WORKER_STALL_SECONDS`).

@@ -4,6 +4,16 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.3] - 2026-12-12
+
+### Changed
+
+- **`heylook-provider` (`v0.30.2` -> `v0.30.3`, verified against `heylookitsanllm 2.0.422`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), [`references/wire_reference.md`](skills/heylook-provider/skills/heylook-provider/references/wire_reference.md), [`references/model_guidance.md`](skills/heylook-provider/skills/heylook-provider/references/model_guidance.md), [`references/client_recipes.md`](skills/heylook-provider/skills/heylook-provider/references/client_recipes.md), and [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md) for `heylookitsanllm` `2.0.418`–`2.0.422`:
+    - Documented `GET`/`HEAD /health` active-worker stall telemetry (`503 {"status": "stalled"}` past `HEYLOOK_WORKER_STALL_SECONDS`, default `300s`, `<= 0` disables; idle never stalls; still unauthenticated with zero extra fields disclosed).
+    - Documented MLX `b1_runner` `DFlash` / causal sliding-window `DFlash2` support alongside `mtp` with Sun et al. lossless block verification, `PrefixCacheStore` / `/v1/cache/warm` persistence, penalties, and `thinking.budget_tokens`, plus Qwen4 pure-JIT fused MoE, QSA short-context skip, hardened thinking / XML `<tool_call>` parsers, and PLE hash-seed load guard (`2.0.421`–`2.0.422`).
+    - Documented `2.0.422` stateless per-request `seed` (`mx.random.key`), wide-vocab fast Metal sampling (2-stage `top_k`, top-512 exactness-checked `top_p`, zero-sort `min_p`), mid-prefill abort cache preservation (retaining completed prefill chunks + drafter prefiller state for edited-tail retries), automatic next-turn / agent-step prefix checkpoints (`common_prefix - 1`), and aligned Track 1 / VisionANE version milestones (`2.0.418`–`2.0.422`).
+
 ## [0.43.2] - 2026-12-12
 
 ### Changed
