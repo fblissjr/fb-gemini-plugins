@@ -170,20 +170,21 @@ in total.
     hardcoding legacy `512` / `3.0` limits. `DELETE /v1/requests/{id}` forwards
     cancellation to the worker (`499` -> HTTP `409`).
   - **Cross-runtime alignment (`vision_tokens` & aspect buckets):** Leaving
-    `vision_tokens` unset lets compact `<= 672px` images run in ANE's
-    `140`-token bucket while MLX/GPU defaults to `280` tokens (`~0.977`
-    cosine). Pinning a shared `vision_tokens` budget (e.g. `140` or `280`,
-    chosen from the intersection of both hosts'
+    `vision_tokens` unset lets compact `<= 720px` images (within the 140-token
+    pixel budget) run in ANE's `140`-token bucket while MLX/GPU defaults to
+    `280` tokens (`~0.977` cosine). Pinning a shared `vision_tokens` budget
+    (e.g. `140` or `280`, chosen from the intersection of both hosts'
     `engine.embedding.vision_tokens`) brings FP16 CoreML ANE and BF16 MLX/CUDA
     into the same cosine space across text, audio, and bucket-matched images
-    (`0.994–0.9999`). Note that `coreai-ane` Vision compiles 6 static aspect
-    buckets (`480x672`, `672x480`, `528x528` for `140`; `672x960`, `960x672`,
-    `768x768` for `280`), whereas MLX resizes to arbitrary 48 px-aligned aspect
-    ratios: non-bucket aspects such as 16:9 (`1920x1080`) or tall `9:19.5`
-    phone screenshots stretch to the nearest ANE bucket (`~0.970–0.987` cosine
-    vs MLX). Pre-crop/aspect-normalize extreme ratios if heterogeneous failover
-    must stay interchangeable, or key stored vectors by `(model_id, runtime,
-    dimensions, vision_tokens)`.
+    (`0.996–0.9999`). `coreai-ane` Vision compiles 10 static aspect buckets
+    (`384x720`, `480x672`, `528x528`, `672x480`, `720x384` for `140`;
+    `576x1056`, `672x960`, `768x768`, `960x672`, `1056x576` for `280` —
+    covering 16:9 widescreen, 4:3/3:2, 1:1, 3:4/2:3, and 9:16 portrait),
+    whereas MLX resizes to arbitrary 48 px-aligned aspect ratios: extreme
+    non-bucket aspects (such as ultrawide `21:9` or tall `9:19.5` phone
+    screenshots) stretch to the nearest ANE bucket. Pre-crop/aspect-normalize
+    extreme ratios if heterogeneous failover must stay interchangeable, or key
+    stored vectors by `(model_id, runtime, dimensions, vision_tokens)`.
 
 Send a fresh `X-Request-ID` on every request; `DELETE /v1/requests/{id}`
 cancels cooperatively across all runtimes, though a forward already executing

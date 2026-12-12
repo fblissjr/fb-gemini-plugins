@@ -4,6 +4,13 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.2] - 2026-12-12
+
+### Changed
+
+- **`heylook-provider` (`v0.30.1` -> `v0.30.2`)**:
+  - Updated [`references/embeddings.md`](skills/heylook-provider/skills/heylook-provider/references/embeddings.md) for the expanded 10-bucket `coreai-ane` `EmbeddingGemma 2` Vision tower (adding exact 16:9 `384x720`/`576x1056` and 9:16 `720x384`/`1056x576` buckets alongside 4:3/3:2, 1:1, and 3:4/2:3, aligning 16:9 and 9:16 images with MLX `Gemma4ImageProcessorPil` at `0.9985+` cosine).
+
 ## [0.43.1] - 2026-12-12
 
 ### Changed
