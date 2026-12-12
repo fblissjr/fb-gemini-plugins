@@ -21,10 +21,10 @@ tables below cover every operation it lists.
 
 | Dimension | Direct `POST /v1/messages` | Presets + `/v1/messages` | Conversation Store `/v1/conversations/{id}/generate` |
 |---|---|---|---|
-| **System prompt** | Top-level `system` string or `TextBlock\|ImageBlock` list (`system_prompt` -> 422) | Preset `system_prompt` (+ optional `system_media`) copied into `system` (empty/`null` leaves existing prompt alone) | `system_prompt` + `system_media` columns on the conversation |
-| **Thinking keys** | `thinking` (bool or `{type, budget_tokens}`), `reasoning_effort` | Stored as `enable_thinking` + `thinking_budget_tokens`; client renames to `thinking` | Store keys: `enable_thinking`, `thinking_budget_tokens`, `reasoning_effort` |
-| **Unknown / bad keys** | Refused list -> 422; other unknown keys silently ignored | Stored `params` 422-validated on write; client filters depth before `/v1/messages` | Stored `params` 422-validated on write; one-shot `overrides` silently drops unknown/unsupported keys |
-| **History & media** | Client owns history; `image`/`audio`/`video` (`frames` burst or `base64`/`url`) | Client owns history; portable base64 `system_media` in JSON/ZIP export | Server SQLite (WAL) store; nested `source` only; media relocated to `/media/{media_id}` (HTTP `Range`) & `/system-media/{media_id}` |
+| **System prompt** | Top-level `system` string or `TextBlock\|ImageBlock` list (`system_prompt` -> 422) | Preset `system_prompt` (+ `prompt_mode`: `replace\|prepend\|append`, optional `system_media`) composed into `system` (empty/`null` leaves existing prompt alone) | `system_prompt` + `system_media` columns on the conversation |
+| **Thinking keys** | `thinking` (bool or `{type, budget_tokens}`; `0` uncaps model default), `reasoning_effort` | Stored as `enable_thinking` + `thinking_budget_tokens`; `POST /v1/presets/resolve` translates to `thinking` (or client renames manually) | Store keys: `enable_thinking`, `thinking_budget_tokens`, `reasoning_effort` |
+| **Unknown / bad keys** | Refused list (`preset`/`preset_id`/`sampler` etc.) -> 422; other unknown keys silently ignored | Stored `params` 422-validated on write; `/v1/presets/resolve` statically filters unsupported capabilities/depths and reports `dropped` without loading the model | Stored `params` 422-validated on write; one-shot `overrides` silently drops unknown/unsupported keys |
+| **History & media** | Client owns history; `image`/`audio`/`video` (`frames` burst or `base64`/`url`) | Client owns history; `/v1/presets/resolve` inlines blob `system_media` as base64; portable base64 `system_media` in JSON/ZIP export; `POST /v1/presets/sync` for batch sync | Server SQLite (WAL) store; nested `source` only; media relocated to `/media/{media_id}` (HTTP `Range`) & `/system-media/{media_id}` |
 | **Cancel / End thinking** | `DELETE /v1/requests/{id}`, `POST /v1/requests/{id}/reasoning-end`; disconnect stops SSE | Same as `/v1/messages` | `DELETE /v1/conversations/{id}/generate`, `POST .../generate/reasoning-end`; run **outlives** disconnect |
 
 ## Parallel residency pools & workload placement
@@ -151,38 +151,77 @@ chat page uses it.
 
 | Route | Purpose |
 |---|---|
-| `GET/POST /v1/presets` | List `{presets, total}` (not paged; there is no route to fetch one preset, so filter the list); create (201; optional `system_media`; duplicate name 409, blank 400) |
-| `PUT/DELETE /v1/presets/{id}` | Patch (omitting `system_media` preserves existing preset images; `[]` clears them), delete |
+| `GET/POST /v1/presets` | List `{presets, total}` (not paged); create (201; optional `system_media`, `external_key`, `seeded_sha256`, `prompt_mode`; duplicate `name` or `external_key` 409, blank 400) |
+| `GET /v1/presets/{id_or_key}` | Fetch one preset by internal `id` first, falling back to `external_key` (accepts slash-containing keys such as `writing/editor` raw or percent-encoded) |
+| `PUT/DELETE /v1/presets/{id}` | Patch top-level fields (`name`, `system_prompt`, `system_media`, `params`, `external_key`, `seeded_sha256`, `prompt_mode`; omitting `system_media` preserves images, `[]` clears; duplicate `name`/`external_key` 409), delete |
 | `GET /v1/presets/{id}/system-media/{media_id}` | A stored preset `system_media` image blob |
+| `POST /v1/presets/sync` | Idempotent batch sync (`mode: "dry_run" \| "apply"`, default `"dry_run"`; flags `overwrite`, `auto_update`, `sync_params`, `reset_params`; `409` on name/`external_key` collision) |
+| `POST /v1/presets/resolve` | Chain one or more presets (`presets: [id \| external_key \| exact name]`) left-to-right against `model` with optional caller `system`, `system_override`, and `params`, returning `{model, messages_payload, resolved_presets, dropped}` without loading an unloaded model |
+| `GET /v1/presets/{id_or_key}/resolve?model=<id>` | Convenience single-preset resolver (`id` first, fallback `external_key`; optional `system` and `system_override` query params) returning the same `{model, messages_payload, resolved_presets, dropped}` shape without loading the model |
 | `GET /v1/presets/snapshots` | List managed disk prefix snapshots cached for presets (reads safetensors headers only) |
 | `POST/DELETE /v1/presets/{id}/snapshot` | Warm and save a preset's system-prompt prefix snapshot on the loaded MLX model (409 if not loaded), or delete its managed snapshot(s) |
 | `POST /v1/presets/{id}/snapshot/load` | Preload an existing managed prefix snapshot for `(preset_id, model_id)` into the currently loaded MLX model's prefix cache (409 if not loaded) |
 
 A preset is a named bundle of `system_prompt`, optional `system_media`
-(portable base64 in JSON/ZIP preset export/import), and sampler `params`. The
-**client** expands it: copy `system_prompt` (and `system_media` when the model
-advertises `"system_media"`) into the request's `system` field and `params`
-into the sampler fields. Follow the **override-box rule**: a preset whose
-`system_prompt` is `null` or empty (`""`) makes no claim on the prompt, so
-applying it leaves the caller's or conversation's existing prompt intact rather
-than clearing it. `params` uses the store's key names, so rename exactly
-two on the way to `/v1/messages`: `enable_thinking` becomes `thinking`, and
-`thinking_budget_tokens` becomes `thinking: {"budget_tokens": N}`, merged
-into one object when a preset has both. Every other key carries over
-unchanged, except that a `reasoning_effort` the target model does not offer
-must be dropped: the store drops it silently, `/v1/messages` answers 400.
-Recipe: `client_recipes.md`, Expanding a preset. Sent
-unrenamed, `enable_thinking` is a 422 there. The server never applies a preset to a request, and
-`preset` on `/v1/messages` is a 422. A preset stores only the fields it pins,
-so absent fields still fall to the server cascade. `PUT /v1/presets/{id}`
-patches only the top-level fields you send (omitting `system_media` preserves
-stored preset images; passing `[]` clears them), while a sent `params` object
-**replaces** the stored `params` map wholesale (it is not merged). Operators can declaratively sync presets (including `system_media`) from
+(portable base64 in JSON/ZIP preset export/import), sampler `params`, and
+sync/composition metadata:
+
+- **`external_key`** (`str | null`, unique when non-null): stable external id
+  for rename-safe lookups (`GET /v1/presets/{id_or_key}`) and batch sync.
+- **`seeded_sha256`** (`str | null`): SHA-256 hex digest of the upstream
+  `system_prompt` when last seeded/synced; enables 3-way `auto_update`.
+- **`prompt_sha256`** (`str | null`, read-only): server-computed SHA-256 hex
+  digest of `\r\n`/`\r`-normalized `system_prompt`, or `null` when empty.
+- **`prompt_mode`** (`"replace" | "prepend" | "append"`, default `"replace"`):
+  controls how `system_prompt` composes when presets are chained (`prepend` and
+  `append` join with `\n\n`; empty/`null` prompts make no claim under the
+  **override-box rule** and leave existing text intact).
+
+**`/v1/messages` remains strictly stateless** (`preset`, `preset_id`, and
+`sampler` all return `422` pointing to `POST /v1/presets/resolve`). Preferred
+integration workflow:
+
+1. **Sync app/repo presets via `POST /v1/presets/sync`:** send
+   `{presets: [{external_key?, name, system_prompt?, params?, system_media?, prompt_mode?}], mode: "dry_run"|"apply", overwrite: false, auto_update: false, sync_params: false, reset_params: false}`.
+   Matching checks `external_key` first (preserving any user-renamed `name` on
+   the server), then falls back to `name` (stamping an unused `external_key`;
+   `409` on collision). With `auto_update: true`, changed existing presets
+   update **only** when `remote.seeded_sha256` is non-null and equals
+   `remote.prompt_sha256` — user-edited or manually created unseeded presets are
+   never clobbered and return `action: "skip_existing"` with
+   `remote_system_prompt` plus `prompt_diff`/`param_diffs`. `mode: "apply"`
+   stamps `seeded_sha256` on creates/updates and invalidates cached prefix
+   snapshots when `system_prompt` or `system_media` changes.
+2. **Resolve presets for a target model via `POST /v1/presets/resolve`** (or
+   `GET /v1/presets/{id_or_key}/resolve?model=<id>`): chains presets
+   left-to-right (caller `params` win last, optional `system` enters first,
+   optional `system_override` replaces final prompt text), inlines blob-backed
+   `system_media` as base64 when supported, translates `enable_thinking` and
+   `thinking_budget_tokens` into Anthropic's `thinking` object (preserving
+   `budget_tokens: 0` as the explicit uncap sentinel), and statically filters
+   unsupported capabilities (`thinking`, `thinking_budget`, `reasoning_effort`
+   including `off_rejects_depth`, MLX-only `loop_contrast`/`layer_contrast`,
+   and `system_media`) **without loading an unloaded model**. Merge your
+   `messages` array into `response["messages_payload"]` and POST directly to
+   `/v1/messages`; inspect `response["dropped"]` (`[{key, reason}]`) for any
+   omitted knobs.
+
+If you expand a preset manually (e.g. offline or against servers older than
+`2.0.418`), follow the override-box rule, rename `enable_thinking` and
+`thinking_budget_tokens` into `thinking`, and drop unoffered `reasoning_effort`
+before posting (`client_recipes.md`, Expanding and resolving presets). A preset
+stores only the fields it pins, so absent fields still fall to the server
+cascade. `PUT /v1/presets/{id}` patches only the top-level fields you send
+(omitting `system_media` preserves stored preset images; passing `[]` clears
+them), while a sent `params` object **replaces** the stored `params` map
+wholesale (it is not merged). Operators can also declaratively sync presets
+(including `external_key`, `prompt_mode`, and `system_media`) from
 `.toml`/`.json`/`.md`/`.zip` files (or restore bundled settings-only starter
 presets via `--bundled`) with composable `--insert-md` blocks via `heylook
 presets sync` (`2.0.343+`; `--bundled` in `2.0.357+`; `system_media` +
 `--sync-params` vs `--reset-params` in `2.0.362+`; bundled creative presets pin
-`top_k: 0` from `2.0.377+` so `min_p` / vendor sampling is not clipped).
+`top_k: 0` from `2.0.377+` and `top_p: 1.0` with graceful budgets from
+`2.0.418+`).
 
 ## Model administration (admin)
 
@@ -205,7 +244,10 @@ presets sync` (`2.0.343+`; `--bundled` in `2.0.357+`; `system_media` +
 Admin config writes answer **409** when the server runs with
 `HEYLOOK_READONLY_MODEL_CONFIG`, and **422** if a PATCH names a `file_only`
 field (`server_binary`, `extra_args`, `chat_template_path`, `rpc`,
-`pipeline_peers`), which can only be edited in `model.heylook.toml`.
+`pipeline_peers`), which can only be edited in `model.heylook.toml`. Both MLX
+and GGUF model configs accept per-model `thinking_budget_tokens` (`>= 1`) and
+`repetition_context_size` (`>= 1`) defaults (per-request effect, no reload
+required); `seed` and `system_prompt` are forbidden on model configs.
 
 ## Maintenance, auth, and observability
 

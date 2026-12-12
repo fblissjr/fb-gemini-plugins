@@ -33,6 +33,20 @@ def _block_with(needle: str) -> str:
 
 
 @lru_cache(maxsize=1)
+def _preset_sync_resolve_ns() -> dict:
+    ns: dict = {}
+    exec(
+        compile(
+            _block_with("def build_preset_sync_body"),
+            "client_recipes.md:preset_sync_resolve",
+            "exec",
+        ),
+        ns,
+    )
+    return ns
+
+
+@lru_cache(maxsize=1)
 def _preset_ns() -> dict:
     ns: dict = {}
     exec(compile(_block_with("def apply_preset_to_request"), "client_recipes.md:preset", "exec"), ns)
@@ -170,6 +184,66 @@ class TestPresetExpansion:
         )
         assert out["system"] == "Caller system"
         assert out["temperature"] == 0.8
+
+    def test_preserves_zero_budget_uncap_sentinel_and_drops_budget_when_thinking_disabled(self):
+        apply_preset = _preset_ns()["apply_preset_to_request"]
+        model_row = {"capabilities": ["chat", "thinking", "thinking_budget"]}
+        uncapped = apply_preset(
+            {"params": {"thinking_budget_tokens": 0}},
+            model_row,
+            {"model": "m1", "messages": []},
+        )
+        assert uncapped["thinking"] == {"budget_tokens": 0}
+
+        disabled = apply_preset(
+            {"params": {"enable_thinking": False, "thinking_budget_tokens": 256}},
+            model_row,
+            {"model": "m1", "messages": []},
+        )
+        assert disabled["thinking"] is False
+
+
+class TestPresetSyncAndResolveRecipes:
+    def test_build_preset_sync_body_defaults_to_safe_dry_run_auto_update(self):
+        build_sync = _preset_sync_resolve_ns()["build_preset_sync_body"]
+        items = [
+            {
+                "external_key": "writing/editor",
+                "name": "Editor",
+                "system_prompt": "Edit tightly.",
+                "prompt_mode": "append",
+            }
+        ]
+        body = build_sync(items)
+        assert body == {
+            "presets": items,
+            "mode": "dry_run",
+            "overwrite": False,
+            "auto_update": True,
+            "sync_params": False,
+            "reset_params": False,
+        }
+
+    def test_build_preset_resolve_body_preserves_chain_and_filters_none_params(self):
+        build_resolve = _preset_sync_resolve_ns()["build_preset_resolve_body"]
+        body = build_resolve(
+            ["writing/editor", "creative-sketch"],
+            "m1",
+            system="Base system.",
+            params={"thinking_budget_tokens": 0, "temperature": None, "top_k": 0},
+        )
+        assert body == {
+            "presets": ["writing/editor", "creative-sketch"],
+            "model": "m1",
+            "system": "Base system.",
+            "params": {"thinking_budget_tokens": 0, "top_k": 0},
+        }
+
+    def test_sync_and_resolve_recipes_target_server_first_routes(self):
+        block = _block_with("def build_preset_sync_body")
+        assert "/v1/presets/sync" in block
+        assert "/v1/presets/resolve" in block
+        assert "quote(id_or_key" in block
 
 
 class TestThinkingOptions:

@@ -9,13 +9,14 @@ Every pure-Python transformation recipe in this file has an automated harness
 that extracts the code block directly from this markdown file rather than
 copying it (`uv run pytest skills/heylook-provider/tests/`):
 `test_image_recipe.py` runs `prepare_image` on Pillow across PNG/JPEG sizes
-and EXIF orientation, and `test_recipes.py` runs `apply_preset_to_request`,
+and EXIF orientation, and `test_recipes.py` runs `build_preset_sync_body`,
+`build_preset_resolve_body`, `apply_preset_to_request`,
 `thinking_options`, `plan_embedding_batches`, `pick_ane_embedding_model`,
 `pick_stt_model`, `pick_tts_model`, `build_tts_speech_body`, `warm_cache`,
 and URL-encoding assertions.
 The live-HTTP Python blocks and the TypeScript streaming client match the wire
 contract at the version in SKILL.md's frontmatter (schema-checked against
-`2.0.383`). The `sharp` recipe was not executed; its settings are
+`2.0.418`). The `sharp` recipe was not executed; its settings are
 transcribed from heylook's own frontend.
 
 That test extraction split is not bookkeeping. The Pillow recipe once shipped
@@ -347,17 +348,155 @@ saved["end_reason"]           # "complete", "aborted" or "error"
 httpx.delete(f"{base}/v1/conversations/{conv['id']}", timeout=10)
 ```
 
-## Python: expanding a preset
+## Python: syncing and resolving presets
 
-A preset is expanded by the client; the server never applies one. There is no
-route to fetch a single preset, so list and filter (the list is not paged).
-`model_row` is the model's row from `/v1/models`.
-
-Under heylook's **override-box rule**, a preset with a `null` or empty (`""`)
-`system_prompt` makes no claim on the prompt — applying it leaves any existing
-`system` prompt untouched rather than blanking it.
+`/v1/messages` stays strictly stateless (`preset`, `preset_id`, and `sampler`
+all return `422`). On `2.0.418+`, use `POST /v1/presets/sync` for rename-safe
+3-way preset syncing (`external_key` + `seeded_sha256 == prompt_sha256` via
+`auto_update: true`) and `POST /v1/presets/resolve` (or
+`GET /v1/presets/{id_or_key}/resolve?model=<id>`) to chain one or more presets
+left-to-right against a target model without loading an unloaded model. The
+resolver composes `system_prompt` by `prompt_mode` (`replace` / `prepend` /
+`append`), inlines blob-backed `system_media` as base64 when supported,
+translates `enable_thinking` and `thinking_budget_tokens` into Anthropic's
+`thinking` object (preserving `budget_tokens: 0` as the explicit uncap
+sentinel), and statically drops incompatible keys into `dropped`.
 
 ```python
+import os
+from urllib.parse import quote
+import httpx
+
+
+def build_preset_sync_body(
+    presets: list[dict],
+    *,
+    mode: str = "dry_run",
+    overwrite: bool = False,
+    auto_update: bool = True,
+    sync_params: bool = False,
+    reset_params: bool = False,
+) -> dict:
+    """Build a POST /v1/presets/sync request body.
+
+    With auto_update=True, changed existing presets update ONLY when
+    remote.seeded_sha256 is set and equals remote.prompt_sha256; user-edited
+    or unseeded presets are preserved as skip_existing with remote_system_prompt.
+    """
+    return {
+        "presets": list(presets),
+        "mode": mode,
+        "overwrite": bool(overwrite),
+        "auto_update": bool(auto_update),
+        "sync_params": bool(sync_params),
+        "reset_params": bool(reset_params),
+    }
+
+
+def build_preset_resolve_body(
+    presets: list[str],
+    model: str,
+    *,
+    system: str | None = None,
+    system_override: str | None = None,
+    params: dict | None = None,
+) -> dict:
+    """Build a POST /v1/presets/resolve request body.
+
+    `presets` accepts ids, external_keys, or exact names chained left-to-right.
+    `params` uses store spellings (e.g. thinking_budget_tokens: 0 to uncap)
+    and wins last over all chained presets.
+    """
+    body: dict = {"presets": list(presets), "model": model}
+    if system is not None:
+        body["system"] = system
+    if system_override is not None:
+        body["system_override"] = system_override
+    if params:
+        body["params"] = {k: v for k, v in params.items() if v is not None}
+    return body
+
+
+def sync_presets(
+    base: str,
+    presets: list[dict],
+    *,
+    mode: str = "dry_run",
+    overwrite: bool = False,
+    auto_update: bool = True,
+    sync_params: bool = False,
+    reset_params: bool = False,
+    api_key: str | None = None,
+) -> dict:
+    """Plan (dry_run) or apply a batch preset sync via POST /v1/presets/sync."""
+    key = (api_key or os.environ.get("HEYLOOK_API_KEY") or "").strip()
+    hdrs = {"x-api-key": key} if key else {}
+    body = build_preset_sync_body(
+        presets,
+        mode=mode,
+        overwrite=overwrite,
+        auto_update=auto_update,
+        sync_params=sync_params,
+        reset_params=reset_params,
+    )
+    r = httpx.post(f"{base}/v1/presets/sync", json=body, headers=hdrs, timeout=30)
+    r.raise_for_status()
+    return r.json()
+
+
+def resolve_presets_to_messages(
+    base: str,
+    presets: list[str],
+    model: str,
+    messages: list[dict],
+    *,
+    system: str | None = None,
+    system_override: str | None = None,
+    params: dict | None = None,
+    api_key: str | None = None,
+) -> tuple[dict, list[dict]]:
+    """Resolve presets server-side (never loads an unloaded model) and return
+    (messages_body, dropped) ready to POST directly to /v1/messages."""
+    key = (api_key or os.environ.get("HEYLOOK_API_KEY") or "").strip()
+    hdrs = {"x-api-key": key} if key else {}
+    body = build_preset_resolve_body(
+        presets,
+        model,
+        system=system,
+        system_override=system_override,
+        params=params,
+    )
+    r = httpx.post(f"{base}/v1/presets/resolve", json=body, headers=hdrs, timeout=15)
+    r.raise_for_status()
+    data = r.json()
+    return {**data["messages_payload"], "messages": messages}, data.get("dropped") or []
+
+
+def get_preset(base: str, id_or_key: str, *, api_key: str | None = None) -> dict:
+    """Fetch a single preset by internal id or external_key (supports slash keys)."""
+    key = (api_key or os.environ.get("HEYLOOK_API_KEY") or "").strip()
+    hdrs = {"x-api-key": key} if key else {}
+    r = httpx.get(
+        f"{base}/v1/presets/{quote(id_or_key, safe='/')}",
+        headers=hdrs,
+        timeout=10,
+    )
+    r.raise_for_status()
+    return r.json()
+```
+
+### Offline / legacy client-side preset expansion
+
+When expanding a preset locally (offline or against servers older than
+`2.0.418`), follow heylook's **override-box rule**: a preset with a `null` or
+empty (`""`) `system_prompt` makes no claim on the prompt — applying it leaves
+any existing `system` prompt untouched rather than blanking it. `model_row` is
+the model's row from `/v1/models`.
+
+```python
+from urllib.parse import quote
+
+
 def apply_preset_to_request(preset: dict, model_row: dict, request: dict) -> dict:
     """Build a /v1/messages body: the preset as base, caller fields on top."""
     params = dict(preset.get("params") or {})
@@ -367,13 +506,19 @@ def apply_preset_to_request(preset: dict, model_row: dict, request: dict) -> dic
 
     # The two store names that differ from the wire. Both become `thinking`,
     # so they merge into one object when a preset carries both. Like the
-    # store, drop a key whose capability the model lacks.
+    # store and /v1/presets/resolve, drop keys the model lacks (and drop a
+    # budget when thinking is explicitly disabled; preserve 0 as uncap sentinel).
     caps = set(model_row.get("capabilities") or [])
     switch = params.pop("enable_thinking", None)
     budget = params.pop("thinking_budget_tokens", None)
-    if budget is not None and "thinking_budget" in caps:
-        body["thinking"] = {"budget_tokens": budget}
-        if switch is not None:
+    effective_budget = (
+        budget
+        if budget is not None and "thinking_budget" in caps and switch is not False
+        else None
+    )
+    if effective_budget is not None:
+        body["thinking"] = {"budget_tokens": effective_budget}
+        if switch is not None and "thinking" in caps:
             body["thinking"]["type"] = "enabled" if switch else "disabled"
     elif switch is not None and "thinking" in caps:
         body["thinking"] = switch
@@ -391,10 +536,9 @@ def apply_preset_to_request(preset: dict, model_row: dict, request: dict) -> dic
     return {**body, **request}   # the caller's own fields win
 
 
-def expand_preset(base: str, preset_id: str, model_row: dict, request: dict) -> dict:
-    """Fetch a preset by id and expand it onto a /v1/messages request body."""
-    presets = httpx.get(f"{base}/v1/presets", timeout=10).json()["presets"]
-    preset = next(p for p in presets if p["id"] == preset_id)
+def expand_preset(base: str, id_or_key: str, model_row: dict, request: dict) -> dict:
+    """Fetch a preset by id or external_key and expand it locally onto a /v1/messages body."""
+    preset = httpx.get(f"{base}/v1/presets/{quote(id_or_key, safe='/')}", timeout=10).json()
     return apply_preset_to_request(preset, model_row, request)
 ```
 

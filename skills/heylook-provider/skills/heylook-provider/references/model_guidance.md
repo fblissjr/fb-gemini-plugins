@@ -12,8 +12,12 @@ specific model families served by heylook.
 1. **Omit sampler fields you have no opinion on.** Unset fields resolve through
    heylook's 4-layer cascade (global floor `temp=1.0, top_p=0.95,
    max_tokens=16384` -> vendor `generation_config.json` / GGUF header ->
-   `model.heylook.toml` -> request). Hardcoding client defaults (like
-   `max_tokens: 1024` or `top_k: 40`) overrides vendor tuning on every call.
+   `model.heylook.toml` — including per-model `thinking_budget_tokens >= 1` and
+   `repetition_context_size >= 1` across both MLX and GGUF -> request).
+   Hardcoding client defaults (like `max_tokens: 1024` or `top_k: 40`) overrides
+   vendor tuning on every call. When a model pins a per-model
+   `thinking_budget_tokens` default and a single call needs unbounded reasoning,
+   send `thinking: {"budget_tokens": 0}` (explicit uncap sentinel).
 2. **Never judge thinking bloat or speculative acceptance under greedy
    `temperature: 0.0` alone.** Greedy decoding exaggerates `<think>` looping and
    distorts MTP draft acceptance compared to stochastic vendor/production
@@ -173,10 +177,11 @@ profiles when building client presets:
 | Vendor-aligned general chat | `normal` | `temp 1.0`, `top_p 0.95`, `max_tokens 16000` (omits `top_k`/thinking) | Yes |
 | Exact code, SQL, schemas | `precise-code` | `temp 0.2`, `top_p 0.9`, `top_k 20`, `presence 0.0`, thinking on | Yes |
 | Low-latency direct Q&A | `fast-direct` | `temp 0.7`, `top_p 0.8`, `top_k 20`, `presence 0.5`, thinking off | Yes |
-| Capped-scratchpad (ideal for Gemma 4) | `creative-sketch` | `temp 1.05`, `top_p 0.95`, `min_p 0.05`, `top_k 0`, `presence 0.4`, thinking on + `budget_tokens 512` | Yes |
-| Expressive prose at full MTP speed | `creative-storyteller-fast` | `temp 1.15`, `top_p 0.95`, `min_p 0.05`, `top_k 0`, `presence 0.55`, `reasoning_effort: "low"` | Yes |
-| Plotted prose with anti-cliche DoLa | `creative-plotted-noir` | `temp 1.0`, `top_p 0.95`, `min_p 0.05`, `top_k 0`, `presence 0.35`, `low`, `layer_contrast 0.95` | No (`DoLa`) |
-| Zero-thinking vivid / anti-cliche | `creative-polished` / `creative-dola` / `creative-razor-voice` | `temp 1.0`, `min_p 0.05`, `top_k 0`, `presence 0.4`, thinking off (`+ layer_contrast 0.75` or `1.35`) | `polished` only |
+| Capped-scratchpad (ideal for Gemma 4) | `creative-sketch` | `temp 1.05`, `top_p 1.0`, `min_p 0.05`, `top_k 0`, `presence 0.4`, thinking on + `budget_tokens 512` | Yes |
+| Broad ideation with graceful CoT cap | `creative-brainstorm` | `temp 1.1`, `top_p 1.0`, `min_p 0.05`, `top_k 0`, `presence 0.3`, `budget_tokens 384` | Yes |
+| Expressive prose at full MTP speed | `creative-storyteller-fast` | `temp 1.15`, `top_p 1.0`, `min_p 0.05`, `top_k 0`, `presence 0.55`, `reasoning_effort: "low"`, `budget_tokens 384` | Yes |
+| Plotted prose with anti-cliche DoLa | `creative-plotted-noir` | `temp 1.0`, `top_p 1.0`, `min_p 0.05`, `top_k 0`, `presence 0.35`, `low`, `budget_tokens 256`, `layer_contrast 0.95` | No (`DoLa`) |
+| Zero-thinking vivid / anti-cliche | `creative-polished` / `creative-dola` / `creative-razor-voice` | `temp 1.0`, `top_p 1.0`, `min_p 0.05`, `top_k 0`, `presence 0.4`, thinking off (`+ layer_contrast 0.75` or `1.35`) | `polished` only |
 
 When dialing `layer_contrast > 1.1`, keep `temperature <= 1.05` and
 `min_p >= 0.05` so amplified mid-rank tokens stay coherent.

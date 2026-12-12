@@ -4,6 +4,16 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.0] - 2026-12-12
+
+### Added
+
+- **`heylook-provider` (`v0.29.3` -> `v0.30.0`, verified against `heylookitsanllm 2.0.418`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), [`references/wire_reference.md`](skills/heylook-provider/skills/heylook-provider/references/wire_reference.md), [`references/client_recipes.md`](skills/heylook-provider/skills/heylook-provider/references/client_recipes.md), [`references/model_guidance.md`](skills/heylook-provider/skills/heylook-provider/references/model_guidance.md), [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md), [`README.md`](skills/heylook-provider/README.md), and [`tests/test_recipes.py`](skills/heylook-provider/tests/test_recipes.py) for `heylookitsanllm` `2.0.418`:
+    - Documented server-first preset endpoints and metadata while keeping `/v1/messages` strictly stateless (`preset`, `preset_id`, and `sampler` return `422`): `external_key`, `seeded_sha256`, server-computed `prompt_sha256`, `prompt_mode` (`replace | prepend | append`), `GET /v1/presets/{id_or_key}` (`id` first, fallback `external_key`, supporting slash-containing keys), `POST /v1/presets/sync` (`dry_run`/`apply`, rename-safe `external_key` matching, name-match key stamping with `409` conflict guard, 3-way `auto_update` via `seeded_sha256 == prompt_sha256` with `remote_system_prompt` on `skip_existing`, `sync_params`/`reset_params`), and `POST /v1/presets/resolve` / `GET /v1/presets/{id_or_key}/resolve?model=<id>` (left-to-right chaining, base64 `system_media` inlining, static capability filtering without loading unloaded models).
+    - Documented per-model `thinking_budget_tokens` (`>= 1`) and `repetition_context_size` (`>= 1`) defaults on `model.heylook.toml` across both MLX and GGUF (`seed` and `system_prompt` forbidden), the `thinking.budget_tokens: 0` explicit uncap sentinel overriding model defaults on both engines, and updated bundled creative presets (`top_p: 1.0`, graceful thinking budgets on `creative-brainstorm`, `creative-storyteller-fast`, and `creative-plotted-noir`).
+    - Added verified pure-Python `build_preset_sync_body`, `build_preset_resolve_body`, `sync_presets`, `resolve_presets_to_messages`, and `get_preset` recipes plus zero-budget uncap tests in `tests/test_recipes.py`.
+
 ## [0.42.3] - 2026-12-11
 
 ### Changed

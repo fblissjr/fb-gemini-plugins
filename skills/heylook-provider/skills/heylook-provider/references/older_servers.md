@@ -463,3 +463,15 @@ the range spans.
   errors into retryable HTTP `503` with `Retry-After` (in `2.0.415`, MLX OOM
   cache cleanup runs on the pinned worker thread under `_gen_gate` and ANE OOMs
   leave MLX untouched).
+- **Before 2.0.418** per-model `model.heylook.toml` defaults did not accept
+  `thinking_budget_tokens` or `repetition_context_size`, `thinking.budget_tokens:
+  0` returned `422` (`ge=1`) rather than acting as the explicit uncap sentinel,
+  and `preset_id` on `/v1/messages` was silently ignored rather than refused
+  with `422`. On `/v1/presets`, presets had no `external_key`, `seeded_sha256`,
+  `prompt_sha256`, or `prompt_mode` fields, and `GET /v1/presets/{id_or_key}`,
+  `POST /v1/presets/sync`, `POST /v1/presets/resolve`, and
+  `GET /v1/presets/{id_or_key}/resolve` did not exist (requiring clients to
+  list `GET /v1/presets` and expand presets client-side); bundled creative
+  presets also pinned `top_p: 0.95` and omitted thinking budgets on
+  `creative-brainstorm`, `creative-storyteller-fast`, and
+  `creative-plotted-noir`.

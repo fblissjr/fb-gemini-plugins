@@ -36,7 +36,7 @@ schema to confirm a bound.
   "stop_sequences":          ["\n\nUser:"],  // up to 16 strings, 1..256 chars each
 
   // thinking
-  "thinking":                true,  // or {"type": "enabled"|"disabled", "budget_tokens": N}
+  "thinking":                true,  // or {"type": "enabled"|"disabled", "budget_tokens": N} (0 = explicit uncap sentinel)
   "reasoning_effort":        "<a word from engine.thinking.depth.values>",
 
   // structured output (OpenAI's shape)
@@ -55,8 +55,8 @@ schema to confirm a bound.
 
 1. **Global floor**: `temperature: 1.0`, `top_p: 0.95`, `max_tokens: 16384`, and explicit off-switches (`top_k: 0`, `min_p: 0.0`, `repetition_penalty: 1.0`, `presence_penalty: 0.0`) so engine-specific defaults (like llama.cpp's `top_k = 40`) do not diverge on silent requests.
 2. **Vendor metadata**: the model's own recommended `temperature`, `top_p`, and `top_k` (`generation_config.json` on MLX, the GGUF header's `general.sampling.*` block on gguf).
-3. **Model config**: overrides stored in `heylook.toml` or `model.heylook.toml`.
-4. **Request fields**: explicit non-null parameters sent in the `/v1/messages` body.
+3. **Model config**: overrides stored in `heylook.toml` or `model.heylook.toml`, including per-model `thinking_budget_tokens` (`>= 1`) and `repetition_context_size` (`>= 1`) across both MLX and GGUF (per-request effect; `seed` and `system_prompt` are forbidden on model configs). Stored `thinking_budget_tokens` is silently dropped when thinking is off or unsupported.
+4. **Request fields**: explicit non-null parameters sent in the `/v1/messages` body (passing `thinking.budget_tokens: 0` explicitly uncaps any inherited model default).
 
 "Send what you have an opinion about, omit the rest" therefore means *use the
 publisher's value*, not *use a generic default*. `max_tokens` is optional here,
@@ -96,8 +96,14 @@ names the match on the non-streaming body and on `message_delta.delta`.
 
 `thinking` is the template's thinking switch. A bool and Anthropic's object
 mean the same switch; the object may also carry `budget_tokens`, a ceiling
-the engine enforces on models with the `thinking_budget` capability. On MLX
-(`2.0.387+`) for `budget_tokens >= 32`, once reasoning enters the final 15% of
+the engine enforces on models with the `thinking_budget` capability. Omitting
+`budget_tokens` inherits any per-model `thinking_budget_tokens` default from
+`model.heylook.toml` (silently dropped when thinking is off or the model lacks
+`thinking_budget`), or runs uncapped when none is configured. Passing
+**`budget_tokens: 0` is the explicit uncap sentinel**: it overrides any
+model-level `thinking_budget_tokens` default and runs uncapped on both MLX and
+GGUF. For positive budgets on MLX
+(`2.0.387+`) with `budget_tokens >= 32`, once reasoning enters the final 15% of
 the budget, `GracefulThinkingBudgetCriteria` closes cleanly on the next natural
 line/paragraph break or sentence boundary (guarding decimals, numbered lists,
 ellipses, inline backticks, abbreviations, and dotted code receivers) and falls
@@ -193,7 +199,8 @@ sends, which are refused with a 422 that names the fix:
 |---|---|
 | `logprobs`, `top_logprobs` | 422: removed |
 | `vision_tokens` | 422: removed; cap pixels client-side and ask `image-plan` for the cost |
-| `sampler`, `preset` | 422: named sampler bundles were removed; send the sampler fields. `/v1/presets` is a separate system and the client expands a preset into those fields |
+| `sampler`, `preset`, `preset_id` | 422: named sampler bundles were removed and `/v1/messages` is stateless; send sampler fields directly or resolve stored `/v1/presets` via `POST /v1/presets/resolve` |
+| `steering` | 422: LLM activation steering was removed (`2.0.403`); TTS `prosody` on `/v1/audio/speech` is unaffected |
 | `show_special_tokens: true` | 422; `false` is what the server does anyway |
 | `enable_thinking` | 422: send `thinking` |
 | `max_new_tokens` | 422: send `max_tokens` |
@@ -526,8 +533,8 @@ Aggregates are at `GET /v1/performance/profile/{1h|6h|24h|7d}`.
 | 400 | The model refuses the input: generation sent to an embedding model, images to a text-only model, audio to any MLX model, an image on a non-user turn on MLX, an undecodable image, a local file path on MLX, a prompt over the context window, an unoffered `reasoning_effort`, `budget_tokens` on an MLX harmony model, a trailing assistant turn with media the template cannot continue, `response_format` where it is refused (non-streaming; on a stream, see In-band errors) | message in `detail` |
 | 401 | Server-wide access gate is enabled and `x-api-key` / `Authorization: Bearer` / `heylook_session` cookie is missing or wrong (`{"error":{"code":"auth_required"}}`, plus `WWW-Authenticate: Bearer`), or `X-Heylook-Admin-Token` is missing on an admin route | `detail` + `error.code = "auth_required"` (HTML login page when `Accept: text/html` on non-`/v1/` and non-`/api/` GET/HEAD) |
 | 403 | Host check (`Host` header is not an IP, `localhost`, one of the machine's own names, or an `allowed_hosts` entry in `heylook.toml`), **or** state-changing `Origin` / `Sec-Fetch-Site` check (`POST`/`PUT`/`PATCH`/`DELETE` or WebSocket with `Sec-Fetch-Site` in `cross-site`/`same-site` or `Origin` not matching `Host` / recognized `X-Forwarded-Host`) | `detail` names `allowed_hosts` fix, or `{"error":{"code":"csrf_rejected"}}` |
-| 409 | A conversation-store write while that conversation is generating | `{"error":{"code":"generation_in_progress"}}`, for a second `generate` and for any message write or conversation delete: restore the user's text and retry after the run ends |
-| 422 | Body failed validation: a refused/retired field (`logprobs`, `top_logprobs`, `preset`, `sampler`, `vision_tokens`, `steering`, `show_special_tokens: true`, misspellings), an out-of-range value (e.g. `seed` outside `0..4294967294`), a media block with no payload | FastAPI validation detail |
+| 409 | Conflict or unloaded model: a conversation-store write while that conversation is generating, a preset `name` or `external_key` collision on create/update/`POST /v1/presets/sync`, or `/image-plan`/`/prompt`/`/snapshot` asked of an unloaded model | `{"error":{"code":"generation_in_progress"}}` for conversation writes (restore the user's text and retry after the run ends), or `detail` naming the collision / unloaded model |
+| 422 | Body failed validation: a refused/retired field (`logprobs`, `top_logprobs`, `preset`, `preset_id`, `sampler`, `vision_tokens`, `steering`, `show_special_tokens: true`, misspellings), an out-of-range value (e.g. `seed` outside `0..4294967294`), a media block with no payload | FastAPI validation detail |
 | 500 | Model exists but failed to load, or a gguf decode failed | message in `detail`; a gguf load failure quotes llama-server's own error after `llama-server said:`. Show it, never string-match it |
 | 503 | Backpressure (`{"error":{"code":"model_overloaded"}}` with `Retry-After` and `X-RateLimit-*`; `error.message` names the blocking models — show it and retry with backoff), **or** misconfigured key file (`{"error":{"code":"auth_misconfigured"}}`, no `Retry-After` — key file has group/other permissions or is empty; fail fast, do not retry) | `error.code` distinguishes queue backpressure from key misconfiguration |
 

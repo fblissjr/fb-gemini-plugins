@@ -1,6 +1,6 @@
 # heylook-provider
 
-*Last updated: 2026-12-11*
+*Last updated: 2026-12-12*
 
 Integration knowledge and runtime capability discovery for [heylook](https://github.com/fblissjr/heylookitsanllm) (`heylookitsanllm`), a local multimodal LLM, embedding, and audio server on Apple Silicon serving MLX, gguf, and Apple Neural Engine (`coreai-ane`) models. Built for **Google Antigravity** (`agy` CLI v1.4.0+ and Antigravity App v2.24.0+), **Gemini CLI**, **Gemini Spark** (`Customize > Skills`), and **Claude Code** when applications add `heylook` as an inference provider — not for working inside the server codebase.
 
@@ -101,14 +101,20 @@ everything following from the server being **local and single-user**:
   size costs the model plus optional `max_tokens` patch-aligned `recommended`
   dimensions.
 - `max_tokens` is **optional** — absent means the server's 4-layer sampler cascade
-  decides (floor, vendor `generation_config` / GGUF header, model `heylook.toml`,
-  request), so a client-side default carried over from Anthropic code
-  silently overrides the model's configured floor.
-- **Parameter layering across surfaces**: top-level `system` on `/v1/messages`
-  vs. client-expanded `/v1/presets` (override-box rule + `enable_thinking` /
-  `thinking_budget_tokens` renames) vs. `/v1/conversations` (server-owned
-  history, detached generation runs that outlive disconnect, and store-keyed
-  `params` / `overrides`), plus Anthropic SDK vs. raw HTTP tradeoffs.
+  decides (floor, vendor `generation_config` / GGUF header, model `model.heylook.toml`
+  incl. per-model `thinking_budget_tokens` and `repetition_context_size` defaults
+  across MLX and GGUF, request with `thinking.budget_tokens: 0` explicit uncap
+  sentinel), so a client-side default carried over from Anthropic code silently
+  overrides the model's configured floor.
+- **Parameter layering across surfaces**: top-level `system` on stateless `/v1/messages`
+  (`preset`/`preset_id`/`sampler` = 422) vs. server-first `/v1/presets`
+  (`GET /v1/presets/{id_or_key}`, rename-safe 3-way `POST /v1/presets/sync` via
+  `external_key` + `seeded_sha256`, and static capability-filtered
+  `POST /v1/presets/resolve` / `GET /v1/presets/{id_or_key}/resolve` with
+  `prompt_mode` chaining and base64 `system_media` inlining without loading
+  unloaded models) vs. `/v1/conversations` (server-owned history, detached
+  generation runs that outlive disconnect, and store-keyed `params` / `overrides`),
+  plus Anthropic SDK vs. raw HTTP tradeoffs.
 - **Prefix-scoped multimodal caching, `/v1/cache/warm`, & `MetalKeepAlive`**:
   keeping shared instructions and pinned `system_media` images in top-level
   `system`, replaying assistant `thinking` blocks in `messages` history,
