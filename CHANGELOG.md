@@ -4,6 +4,13 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.6] - 2026-12-13
+
+### Changed
+
+- **`heylook-provider` (`v0.30.5` -> `v0.30.6`, verified against `heylookitsanllm 2.0.426`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/audio.md`](skills/heylook-provider/skills/heylook-provider/references/audio.md), and [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md) for server-side pre-ECAPA-TDNN reference conditioning (edge-silence trimming, DC removal, `-18 dBFS` active-speech RMS normalization under `-1 dBFS` peak ceiling, and multi-segment averaging across up to 6 overlapping `6 s` windows on clips `> 8 s`) in `CustomVoice` `x_vector_only` voice cloning (`2.0.426+`).
+
 ## [0.43.5] - 2026-12-13
 
 ### Changed

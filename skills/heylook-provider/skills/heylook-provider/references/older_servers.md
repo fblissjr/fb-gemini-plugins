@@ -502,3 +502,8 @@ the range spans.
   `subtalker_temperature`, `subtalker_top_k`, or `subtalker_top_p` (strict
   `extra="forbid"` returned `422`); the 15-step Code Predictor always inherited
   Talker `temperature` / `top_k` / `top_p`.
+- **Before 2.0.426** `CustomVoice` `x_vector_only` cloning passed raw
+  `load_audio` waveforms straight into ECAPA-TDNN in a single pass without
+  server-side edge-silence trimming, active-speech RMS normalization, or
+  multi-segment averaging on clips `> 8 s`; clients targeting earlier builds
+  should pre-trim and RMS-normalize reference WAVs to `-18..-16 dBFS` themselves.
