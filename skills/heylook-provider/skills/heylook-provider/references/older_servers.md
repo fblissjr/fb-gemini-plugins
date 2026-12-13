@@ -498,3 +498,7 @@ the range spans.
   (`HEYLOOK_WORKER_STALL_SECONDS`).
 - **Before 2.0.424** `POST /v1/audio/speech` did not accept `seed` (strict
   `extra="forbid"` returned `422`); omit `seed` when targeting earlier servers.
+- **Before 2.0.425** `POST /v1/audio/speech` did not accept `top_k`,
+  `subtalker_temperature`, `subtalker_top_k`, or `subtalker_top_p` (strict
+  `extra="forbid"` returned `422`); the 15-step Code Predictor always inherited
+  Talker `temperature` / `top_k` / `top_p`.

@@ -156,10 +156,20 @@ and CoreAI ANE transcriptions (`409` / `499`).
     server filesystem paths** (`422`).
   - Do not combine an explicit non-default `voice` with `ref_audio` (`422`),
     and do not send `ref_text` without `ref_audio` (`422`).
-  - On donor-backed `CustomVoice` checkpoints (`2.0.351+`), cloned voices run
-    consistently through shell-normalized `x_vector_only` conditioning so a
-    cloned voice can be steered with `instruct` and/or `prosody` without
-    reloading a separate `Base` model.
+  - **Voice cloning modes & ideal reference clips**:
+    - `Qwen3-TTS` `Base` runs full **ICL** (`ref_codes` + `ref_text` alignment +
+      2.0 s vocoder priming) — highest vocal/accent/cadence fidelity, but no
+      `instruct`/`prosody`. Provide **6–10 s** of clean 24 kHz+ mono speech with
+      an **exact verbatim `ref_text`** and tight silence trimming (the last 2.0 s
+      primes the streaming vocoder).
+    - Donor-backed `CustomVoice` (`2.0.351+`) runs shell-normalized
+      **`x_vector_only`** (ECAPA-TDNN speaker vector, `ref_text` unused during
+      synthesis) so one resident model combines voice cloning with `instruct`
+      and continuous `prosody` without prefix-cache jumps. Provide **8–15 s**
+      (sweet spot 10–12 s) of clean, dry, trimmed, normalized (`-16..-20 LUFS`,
+      24 kHz+ mono PCM16 WAV — `load_audio` does not normalize or VAD-trim)
+      single-speaker speech with natural pitch range, and lower
+      `subtalker_temperature` (`0.0..0.4`) to tighten turn-to-turn timbre lock.
 - **Style (`instruct`), continuous `prosody` steering, and `TalkerPrefixCache`**:
   - `instruct` (1..512 chars): gated on `tts_instruct` (`422` when unsupported;
     required on `tts_model_type == "voice_design"`).
@@ -182,17 +192,23 @@ and CoreAI ANE transcriptions (`409` / `499`).
     opposing moods (`whisper`, `stern`, `sigh`). Because `TalkerPrefixCache`
     holds 96 entries, both `(voice, base_instruct)` for neutral speech and
     `(voice, null)` for prosody-steered turns stay hot simultaneously.
-  - Optional bounded knobs: `language`, `temperature` (`0.05..2.0`), `top_p`
-    (`0.05..1.0`), `repetition_penalty` (`1.0..3.0`), `streaming_interval`
-    (`0.08..2.0` s; default `0.16` s), and `seed` (`2.0.424+`, strict integer
-    `0..4294967294` matching `/v1/messages`; omit for a fresh random draw on
-    each turn/clause in live conversation, or pass an integer for reproducible
-    A/B tests and replays using stateless per-request RNG keys across Talker
-    and the compiled 15-step Code Predictor with zero global RNG mutation, zero
-    recompiles per seed, and zero `TalkerPrefixCache` / `PreparedVoiceCache`
-    invalidation). Both prosody-steered and unsteered `CustomVoice` /
-    `VoiceDesign` runs apply a text-scaled `max_tokens` EOS guardrail
-    (`2.0.373` / `2.0.375`) to prevent trailing stalls on short clauses.
+  - Optional bounded knobs: `language`, `temperature` (`0.05..2.0`), `top_k`
+    (`2.0.425+`, strict integer `0..2048`, `0` disables; checkpoint default `50`),
+    `top_p` (`0.05..1.0`), `subtalker_temperature` (`2.0.425+`, `0.0..2.0`;
+    controls Code Predictor codebooks `1..15` independently of Talker codebook
+    `0` — `0.0` greedy or `0.2..0.4` tightens turn-to-turn vocal timbre while
+    keeping Talker prosody expressive), `subtalker_top_k` (`0..2048`),
+    `subtalker_top_p` (`0.05..1.0`), `repetition_penalty` (`1.0..3.0`),
+    `streaming_interval` (`0.08..2.0` s; default `0.16` s), and `seed`
+    (`2.0.424+`, strict integer `0..4294967294` matching `/v1/messages`; omit
+    for a fresh random draw on each turn/clause in live conversation, or pass an
+    integer for reproducible A/B tests and replays using stateless per-request
+    RNG keys across Talker and the compiled 15-step Code Predictor with zero
+    global RNG mutation, zero recompiles per seed, and zero `TalkerPrefixCache`
+    / `PreparedVoiceCache` invalidation). Both prosody-steered and unsteered
+    `CustomVoice` / `VoiceDesign` runs apply a text-scaled `max_tokens` EOS
+    guardrail (`2.0.373` / `2.0.375`) to prevent trailing stalls on short
+    clauses.
 - **Barge-in cancellation**: hanging up or calling `DELETE /v1/requests/{id}`
   cancels synthesis cleanly between codec frames.
 

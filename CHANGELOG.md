@@ -4,6 +4,13 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.5] - 2026-12-13
+
+### Changed
+
+- **`heylook-provider` (`v0.30.4` -> `v0.30.5`, verified against `heylookitsanllm 2.0.425`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/audio.md`](skills/heylook-provider/skills/heylook-provider/references/audio.md), [`references/client_recipes.md`](skills/heylook-provider/skills/heylook-provider/references/client_recipes.md), [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md), and [`tests/test_recipes.py`](skills/heylook-provider/tests/test_recipes.py) for `POST /v1/audio/speech` Talker `top_k` (`0..2048`) and decoupled Code Predictor `subtalker_temperature` (`0.0..2.0`, incl. `0.0` greedy), `subtalker_top_k`, and `subtalker_top_p` (`2.0.425+`), plus Base ICL vs. CustomVoice `x_vector_only` voice-cloning clip guidance.
+
 ## [0.43.4] - 2026-12-13
 
 ### Changed

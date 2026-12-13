@@ -463,5 +463,16 @@ class TestAudioRecipes:
         assert decay["prosody_end"] == {}
         assert "seed" not in decay
 
-        seeded = build("m-tts", "Calm", voice="serena", seed=42)
+        seeded = build(
+            "m-tts",
+            "Calm",
+            voice="serena",
+            temperature=0.8,
+            top_k=30,
+            subtalker_temperature=0.0,
+            seed=42,
+        )
+        assert seeded["temperature"] == 0.8
+        assert seeded["top_k"] == 30
+        assert seeded["subtalker_temperature"] == 0.0
         assert seeded["seed"] == 42
