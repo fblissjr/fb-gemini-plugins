@@ -161,7 +161,12 @@ and CoreAI ANE transcriptions (`409` / `499`).
       2.0 s vocoder priming) — highest vocal/accent/cadence fidelity, but no
       `instruct`/`prosody`. Provide **6–10 s** of clean 24 kHz+ mono speech with
       an **exact verbatim `ref_text`** and tight silence trimming (the last 2.0 s
-      primes the streaming vocoder).
+      primes the streaming vocoder). Since `2.0.428`, the `speaker_embed` branch
+      inside `Base` ICL also runs server-side pre-ECAPA-TDNN conditioning (edge
+      silence trim, DC removal, `-18 dBFS` RMS normalization under `-1 dBFS`
+      peak ceiling, and `> 8 s` multi-segment averaging at natural ECAPA norm)
+      while leaving the raw waveform fed to `speech_tokenizer.encode`
+      (`ref_codes`) and vocoder priming untouched.
     - Donor-backed `CustomVoice` (`2.0.351+`) runs shell-normalized
       **`x_vector_only`** (ECAPA-TDNN speaker vector, `ref_text` unused during
       synthesis) so one resident model combines voice cloning with `instruct`
@@ -169,10 +174,9 @@ and CoreAI ANE transcriptions (`409` / `499`).
       heylook automatically trims leading/trailing silence, removes DC offset,
       RMS-normalizes active speech toward `-18 dBFS` (with a `-1 dBFS` peak
       ceiling), and on clips `> 8 s` averages unit embeddings across up to 6
-      overlapping `6 s` active-speech segments before the `A1a` shell rescale
-      (leaving `Base` ICL raw waveforms untouched for vocoder priming). Provide
-      **8–15 s** (sweet spot 10–12 s) of clean, dry, single-speaker speech with
-      natural pitch range (`24 kHz+` mono PCM16 WAV), and lower
+      overlapping `6 s` active-speech segments before the `A1a` shell rescale.
+      Provide **8–15 s** (sweet spot 10–12 s) of clean, dry, single-speaker
+      speech with natural pitch range (`24 kHz+` mono PCM16 WAV), and lower
       `subtalker_temperature` (`0.0..0.4`) to tighten turn-to-turn timbre lock.
 - **Style (`instruct`), continuous `prosody` steering, and `TalkerPrefixCache`**:
   - `instruct` (1..512 chars): gated on `tts_instruct` (`422` when unsupported;

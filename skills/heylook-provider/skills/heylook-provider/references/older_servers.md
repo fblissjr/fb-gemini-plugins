@@ -507,3 +507,9 @@ the range spans.
   server-side edge-silence trimming, active-speech RMS normalization, or
   multi-segment averaging on clips `> 8 s`; clients targeting earlier builds
   should pre-trim and RMS-normalize reference WAVs to `-18..-16 dBFS` themselves.
+- **Before 2.0.428** `Base` ICL cloning still passed raw `ref_audio` straight
+  into ECAPA-TDNN for `speaker_embed` (without the pre-ECAPA-TDNN silence trim,
+  `-18 dBFS` active-speech RMS normalization, and `> 8 s` multi-segment
+  averaging introduced for `CustomVoice` in `2.0.426`); `2.0.428+` shares that
+  conditioning with `Base` ICL's `speaker_embed` branch while keeping `ref_codes`
+  and vocoder priming on the unmodified waveform.
