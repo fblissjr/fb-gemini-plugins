@@ -184,10 +184,15 @@ and CoreAI ANE transcriptions (`409` / `499`).
     `(voice, null)` for prosody-steered turns stay hot simultaneously.
   - Optional bounded knobs: `language`, `temperature` (`0.05..2.0`), `top_p`
     (`0.05..1.0`), `repetition_penalty` (`1.0..3.0`), `streaming_interval`
-    (`0.08..2.0` s; default `0.16` s). Both prosody-steered and unsteered
-    `CustomVoice` / `VoiceDesign` runs apply a text-scaled `max_tokens` EOS
-    guardrail (`2.0.373` / `2.0.375`) to prevent trailing stalls on short
-    clauses.
+    (`0.08..2.0` s; default `0.16` s), and `seed` (`2.0.424+`, strict integer
+    `0..4294967294` matching `/v1/messages`; omit for a fresh random draw on
+    each turn/clause in live conversation, or pass an integer for reproducible
+    A/B tests and replays using stateless per-request RNG keys across Talker
+    and the compiled 15-step Code Predictor with zero global RNG mutation, zero
+    recompiles per seed, and zero `TalkerPrefixCache` / `PreparedVoiceCache`
+    invalidation). Both prosody-steered and unsteered `CustomVoice` /
+    `VoiceDesign` runs apply a text-scaled `max_tokens` EOS guardrail
+    (`2.0.373` / `2.0.375`) to prevent trailing stalls on short clauses.
 - **Barge-in cancellation**: hanging up or calling `DELETE /v1/requests/{id}`
   cancels synthesis cleanly between codec frames.
 
@@ -220,7 +225,7 @@ base64 upload:
 | 403 | Unknown `Host` header, or cross-origin / `same-site` `POST` / `DELETE` (`csrf_rejected`) |
 | 404 | Unknown model id or unknown voice name on `DELETE` |
 | 409 | Cancelled request, or `overwrite=false` on an existing voice |
-| 422 | Extra field on `/speech`, non-WAV or oversized upload, `stream=true` with `wav`, statically unsupported `ref_audio` / `instruct` / `prosody` / `stream`, unknown/duplicate/out-of-range `prosody` weight, local path in `ref_audio`, unknown `voice`, built-in speaker name collision on `/voices`, or invalid voice slug |
+| 422 | Extra field on `/speech`, non-WAV or oversized upload, `stream=true` with `wav`, statically unsupported `ref_audio` / `instruct` / `prosody` / `stream`, unknown/duplicate/out-of-range `prosody` weight, out-of-range or non-integer `seed`, local path in `ref_audio`, unknown `voice`, built-in speaker name collision on `/voices`, or invalid voice slug |
 | 499 | Cancelled in-flight CoreAI ANE transcription |
 | 500 | Worker inference failure |
 | 503 | Audio runtime unavailable (`mlx-audio` / `heylook-coreai-worker` missing), runtime TTS overlay / `speaker_encoder` graft / `prosody` pack failed to bind at load (`2.0.411+`), or `auth_misconfigured` |

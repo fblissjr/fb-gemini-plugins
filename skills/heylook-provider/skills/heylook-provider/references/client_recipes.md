@@ -16,7 +16,7 @@ and EXIF orientation, and `test_recipes.py` runs `build_preset_sync_body`,
 and URL-encoding assertions.
 The live-HTTP Python blocks and the TypeScript streaming client match the wire
 contract at the version in SKILL.md's frontmatter (schema-checked against
-`2.0.422`). The `sharp` recipe was not executed; its settings are
+`2.0.424`). The `sharp` recipe was not executed; its settings are
 transcribed from heylook's own frontend.
 
 That test extraction split is not bookkeeping. The Pillow recipe once shipped
@@ -1182,6 +1182,7 @@ def build_tts_speech_body(
     instruct: str | None = None,
     prosody: dict[str, float] | None = None,
     prosody_end: dict[str, float] | None = None,
+    seed: int | None = None,
     response_format: str = "pcm",
     stream: bool = True,
 ) -> dict:
@@ -1191,7 +1192,8 @@ def build_tts_speech_body(
     active so cached text instruct does not fight opposing moods
     (whisper/stern/sigh); both (voice, instruct) and (voice, null) remain hot
     in TalkerPrefixCache. Pass `prosody_end={}` with active `prosody` to decay
-    smoothly back to neutral.
+    smoothly back to neutral. Omit `seed` for natural per-turn randomness, or
+    pass an integer `0..4294967294` (`2.0.424+`) for reproducible synthesis.
     """
     body: dict = {
         "model": model_id,
@@ -1212,6 +1214,8 @@ def build_tts_speech_body(
         body["prosody_end"] = active_end
     if not has_prosody and instruct and instruct.strip():
         body["instruct"] = instruct.strip()
+    if seed is not None:
+        body["seed"] = int(seed)
     return body
 
 
@@ -1224,6 +1228,7 @@ def stream_tts_pcm(
     instruct: str | None = None,
     prosody: dict[str, float] | None = None,
     prosody_end: dict[str, float] | None = None,
+    seed: int | None = None,
     api_key: str | None = None,
 ) -> Iterator[bytes]:
     """Stream containerless 24 kHz mono int16le PCM from POST /v1/audio/speech.
@@ -1245,6 +1250,7 @@ def stream_tts_pcm(
         instruct=instruct,
         prosody=prosody,
         prosody_end=prosody_end,
+        seed=seed,
         response_format="pcm",
         stream=True,
     )

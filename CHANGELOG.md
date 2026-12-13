@@ -4,6 +4,13 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.4] - 2026-12-13
+
+### Changed
+
+- **`heylook-provider` (`v0.30.3` -> `v0.30.4`, verified against `heylookitsanllm 2.0.424`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/audio.md`](skills/heylook-provider/skills/heylook-provider/references/audio.md), [`references/client_recipes.md`](skills/heylook-provider/skills/heylook-provider/references/client_recipes.md), [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md), and [`tests/test_recipes.py`](skills/heylook-provider/tests/test_recipes.py) for optional stateless per-request `seed` (`0..4294967294`) on `POST /v1/audio/speech` (`2.0.424+`), including optional `seed` forwarding in `build_tts_speech_body` / `stream_tts_pcm` and the `Before 2.0.424` compatibility boundary.
+
 ## [0.43.3] - 2026-12-12
 
 ### Changed

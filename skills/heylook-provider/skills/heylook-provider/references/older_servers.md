@@ -496,3 +496,5 @@ the range spans.
   `GET`/`HEAD /health` always returned `200 {"status": "ok"}` without `503
   {"status": "stalled"}` active-worker stall detection
   (`HEYLOOK_WORKER_STALL_SECONDS`).
+- **Before 2.0.424** `POST /v1/audio/speech` did not accept `seed` (strict
+  `extra="forbid"` returned `422`); omit `seed` when targeting earlier servers.
