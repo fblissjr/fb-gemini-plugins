@@ -245,6 +245,27 @@ class TestPresetSyncAndResolveRecipes:
         assert "/v1/presets/resolve" in block
         assert "quote(id_or_key" in block
 
+    def test_build_preset_resolve_body_supports_inline_media_and_first_user_hoist(self):
+        ns = _preset_sync_resolve_ns()
+        body = ns["build_preset_resolve_body"](["h3:recipe"], "gemma4", inline_media=False)
+        assert body == {"presets": ["h3:recipe"], "model": "gemma4", "inline_media": False}
+
+        hoist = ns["hoist_system_media_to_first_user"]
+        img = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AAA"}}
+        original = [
+            {"role": "assistant", "content": "Ready."},
+            {"role": "user", "content": "Describe it."},
+            {"role": "user", "content": "Follow-up."},
+        ]
+        hoisted = hoist(original, [img])
+        assert original[1]["content"] == "Describe it."
+        assert hoisted[0] == {"role": "assistant", "content": "Ready."}
+        assert hoisted[1]["content"] == [img, {"type": "text", "text": "Describe it."}]
+        assert hoisted[2] == {"role": "user", "content": "Follow-up."}
+
+        block_msgs = [{"role": "user", "content": [{"type": "text", "text": "Already blocks"}]}]
+        assert hoist(block_msgs, [img])[0]["content"] == [img, {"type": "text", "text": "Already blocks"}]
+
 
 class TestThinkingOptions:
     def test_folds_off_values_and_omits_redundant_on_when_default_active(self):

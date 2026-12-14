@@ -64,8 +64,8 @@ chat page uses it.
 
 | Route | Purpose |
 |---|---|
-| `GET/POST /v1/conversations` | List `{conversations, total}` (each row includes `generating: bool`, not paged); create (201) from `{title, model_id?, system_prompt?, system_media?, params?, applied_preset_id?}`, answered with the whole conversation (`id`, `messages: []`, ...) |
-| `GET/PUT/DELETE /v1/conversations/{id}` | Read with messages (`generating: bool` included); patch metadata (`system_prompt`, `system_media`, `params`, `applied_preset_id`, `model_id`, `title`); delete (media included) |
+| `GET/POST /v1/conversations` | List `{conversations, total}` (each row includes `generating: bool`, not paged); create (201) from `{title, model_id?, system_prompt?, system_media?, params?, applied_preset_id?, applied_preset_ids?}`, answered with the whole conversation (`id`, `messages: []`, ...) |
+| `GET/PUT/DELETE /v1/conversations/{id}` | Read with messages (`generating: bool` included); patch metadata (`system_prompt`, `system_media`, `params`, `applied_preset_id`, `applied_preset_ids`, `model_id`, `title` non-empty); delete (media included) |
 | `POST /v1/conversations/{id}/clone` | Copy a conversation, media included |
 | `POST /v1/conversations/{id}/messages` | Append a message `{role, content, thinking?}` |
 | `DELETE /v1/conversations/{id}/messages?after={pos}` | Truncate: delete every message after a position |
@@ -116,10 +116,8 @@ chat page uses it.
   flag when reconnecting; call `DELETE /v1/conversations/{id}/generate` to
   explicitly abort and persist a partial reply). Errors before any output
   persist nothing; a failed regenerate or continue leaves the thread untouched.
-- **`applied_preset_id` tracks explicit preset actions only.** Set at create or
-  explicit Apply/Update/Save (`null` clears it); never inferred from matching
-  fields and never placed inside `params`. If the referenced preset is deleted,
-  clients treat a dangling id as no stamp.
+- **`applied_preset_ids` / `applied_preset_id` track explicit preset actions only.** `applied_preset_ids` (`list[str]`, `2.0.433+`) stores the ordered provenance stack and bidirectionally mirrors legacy scalar `applied_preset_id` (first/primary preset id; `null`/`[]` clears; backfilled on read and preserved on clone). Never inferred from matching fields and never placed inside `params`. If a referenced preset is deleted, clients treat a dangling id as no stamp.
+- **Universal `system_media` hoisting (`2.0.438+`):** When a conversation carries `system_media` and the target model supports `"vision"` without native `"system_media"` (e.g. Gemma 4 or GGUF VLMs), `generate` dynamically prepends those images onto the first `user` turn at request-build time without mutating stored messages (and MLX `b1_runner` inserts an APC prefix checkpoint right after leading Turn-1 images so multiple chats sharing the same preset + images reuse the visual KV prefix). Text-only models drop `system_media` into `dropped_media`.
 - **One generation per conversation.** While one runs, a second `generate`,
   any message write and a conversation delete are each a 409
   `{"error":{"code":"generation_in_progress"}}`. Metadata `PUT`s stay open.
@@ -151,20 +149,20 @@ chat page uses it.
 
 | Route | Purpose |
 |---|---|
-| `GET/POST /v1/presets` | List `{presets, total}` (not paged); create (201; optional `system_media`, `external_key`, `seeded_sha256`, `prompt_mode`; duplicate `name` or `external_key` 409, blank 400) |
+| `GET/POST /v1/presets` | List `{presets, total}` (not paged; optional `?kind=` and `?namespace=` filters, `?namespace=` empty matches personal presets); create (201; optional `system_media`, `external_key`, `seeded_sha256`, `prompt_mode`, `composition`; duplicate `name` or `external_key` 409, blank 400) |
 | `GET /v1/presets/{id_or_key}` | Fetch one preset by internal `id` first, falling back to `external_key` (accepts slash-containing keys such as `writing/editor` raw or percent-encoded) |
-| `PUT/DELETE /v1/presets/{id}` | Patch top-level fields (`name`, `system_prompt`, `system_media`, `params`, `external_key`, `seeded_sha256`, `prompt_mode`; omitting `system_media` preserves images, `[]` clears; duplicate `name`/`external_key` 409), delete |
+| `PUT/DELETE /v1/presets/{id}` | Patch top-level fields (`name`, `system_prompt`, `system_media`, `params`, `external_key`, `seeded_sha256`, `prompt_mode`, `composition`; omitting `system_media` preserves images, `[]` clears; duplicate `name`/`external_key` 409), delete |
 | `GET /v1/presets/{id}/system-media/{media_id}` | A stored preset `system_media` image blob |
-| `POST /v1/presets/sync` | Idempotent batch sync (`mode: "dry_run" \| "apply"`, default `"dry_run"`; flags `overwrite`, `auto_update`, `sync_params`, `reset_params`; `409` on name/`external_key` collision) |
-| `POST /v1/presets/resolve` | Chain one or more presets (`presets: [id \| external_key \| exact name]`) left-to-right against `model` with optional caller `system`, `system_override`, and `params`, returning `{model, messages_payload, resolved_presets, dropped}` without loading an unloaded model |
-| `GET /v1/presets/{id_or_key}/resolve?model=<id>` | Convenience single-preset resolver (`id` first, fallback `external_key`; optional `system` and `system_override` query params) returning the same `{model, messages_payload, resolved_presets, dropped}` shape without loading the model |
+| `POST /v1/presets/sync` | Idempotent batch sync (`mode: "dry_run" \| "apply"`, default `"dry_run"`; flags `overwrite`, `auto_update`, `sync_params`, `reset_params`; preserves `prompt_mode` & `composition`; `409` on name/`external_key` collision) |
+| `POST /v1/presets/resolve` | Chain one or more presets (`presets: [id \| external_key \| exact name]`) left-to-right against `model` with optional caller `system`, `system_override`, `params`, and `inline_media` (`true` default; `false` keeps compact blob URL refs), recursively expanding recipe `composition` stacks (`404` missing ref, `400` cycle/depth > 4, max 64 expanded) and returning `{model, messages_payload, resolved_system_prompt, resolved_system_media, system_media_placement, resolved_params, resolved_presets, dropped}` without loading an unloaded model |
+| `GET /v1/presets/{id_or_key}/resolve?model=<id>` | Convenience single-preset resolver (`id` first, fallback `external_key`; optional `system`, `system_override`, and `inline_media` query params) returning the same resolved shape without loading the model |
 | `GET /v1/presets/snapshots` | List managed disk prefix snapshots cached for presets (reads safetensors headers only) |
-| `POST/DELETE /v1/presets/{id}/snapshot` | Warm and save a preset's system-prompt prefix snapshot on the loaded MLX model (409 if not loaded), or delete its managed snapshot(s) |
+| `POST/DELETE /v1/presets/{id}/snapshot` | Warm and save a preset's text system-prompt prefix snapshot on the loaded MLX model (409 if not loaded), or delete its managed snapshot(s) |
 | `POST /v1/presets/{id}/snapshot/load` | Preload an existing managed prefix snapshot for `(preset_id, model_id)` into the currently loaded MLX model's prefix cache (409 if not loaded) |
 
-A preset is a named bundle of `system_prompt`, optional `system_media`
-(portable base64 in JSON/ZIP preset export/import), sampler `params`, and
-sync/composition metadata:
+A preset is a named base, lens, sampler profile, bundle, or reference-based
+recipe combining `system_prompt`, optional `system_media` (portable base64 in
+JSON/ZIP preset export/import), sampler `params`, and sync/composition metadata:
 
 - **`external_key`** (`str | null`, unique when non-null): stable external id
   for rename-safe lookups (`GET /v1/presets/{id_or_key}`) and batch sync.
@@ -176,13 +174,25 @@ sync/composition metadata:
   controls how `system_prompt` composes when presets are chained (`prepend` and
   `append` join with `\n\n`; empty/`null` prompts make no claim under the
   **override-box rule** and leave existing text intact).
+- **`composition`** (`list[str] | null`, `2.0.433+`): ordered list of preset
+  references (`id`, `external_key`, or exact `name`) expanded recursively
+  left-to-right by `/v1/presets/resolve` (fail-loud `404` naming missing ref
+  and parent recipe, `400` on cycles or nesting depth `> 4`, max `64` expanded
+  presets).
+- **`kind`** (`"base" | "lens" | "sampler" | "bundle" | "recipe"`, read-only,
+  `2.0.433+`): server-derived semantic role from stored fields (`composition`
+  -> `recipe`; `prepend`/`append` content -> `lens`; params only -> `sampler`;
+  `replace` content + params -> `bundle`; `replace` content only -> `base`).
+- **`namespace`** (`str | null`, read-only, `2.0.433+`, `/` delimiter added in
+  `2.0.437+`): client/app namespace derived from the `external_key` prefix
+  before the earliest `:` or `/` (`null` for personal presets).
 
 **`/v1/messages` remains strictly stateless** (`preset`, `preset_id`, and
 `sampler` all return `422` pointing to `POST /v1/presets/resolve`). Preferred
 integration workflow:
 
 1. **Sync app/repo presets via `POST /v1/presets/sync`:** send
-   `{presets: [{external_key?, name, system_prompt?, params?, system_media?, prompt_mode?}], mode: "dry_run"|"apply", overwrite: false, auto_update: false, sync_params: false, reset_params: false}`.
+   `{presets: [{external_key?, name, system_prompt?, params?, system_media?, prompt_mode?, composition?}], mode: "dry_run"|"apply", overwrite: false, auto_update: false, sync_params: false, reset_params: false}`.
    Matching checks `external_key` first (preserving any user-renamed `name` on
    the server), then falls back to `name` (stamping an unused `external_key`;
    `409` on collision). With `auto_update: true`, changed existing presets
@@ -191,20 +201,32 @@ integration workflow:
    never clobbered and return `action: "skip_existing"` with
    `remote_system_prompt` plus `prompt_diff`/`param_diffs`. `mode: "apply"`
    stamps `seeded_sha256` on creates/updates and invalidates cached prefix
-   snapshots when `system_prompt` or `system_media` changes.
+   snapshots when `system_prompt`, `system_media`, thinking params, or
+   `composition` change.
 2. **Resolve presets for a target model via `POST /v1/presets/resolve`** (or
-   `GET /v1/presets/{id_or_key}/resolve?model=<id>`): chains presets
-   left-to-right (caller `params` win last, optional `system` enters first,
-   optional `system_override` replaces final prompt text), inlines blob-backed
-   `system_media` as base64 when supported, translates `enable_thinking` and
-   `thinking_budget_tokens` into Anthropic's `thinking` object (preserving
-   `budget_tokens: 0` as the explicit uncap sentinel), and statically filters
-   unsupported capabilities (`thinking`, `thinking_budget`, `reasoning_effort`
-   including `off_rejects_depth`, MLX-only `loop_contrast`/`layer_contrast`,
-   and `system_media`) **without loading an unloaded model**. Merge your
-   `messages` array into `response["messages_payload"]` and POST directly to
-   `/v1/messages`; inspect `response["dropped"]` (`[{key, reason}]`) for any
-   omitted knobs.
+   `GET /v1/presets/{id_or_key}/resolve?model=<id>`): recursively expands any
+   recipe `composition` and chains presets left-to-right (caller `params` win
+   last, optional `system` enters first, optional `system_override` replaces
+   final prompt text, `inline_media: false` keeps compact blob URL refs),
+   translates `enable_thinking` and `thinking_budget_tokens` into Anthropic's
+   `thinking` object (preserving `budget_tokens: 0` as the explicit uncap
+   sentinel), and statically filters unsupported capabilities (`thinking`,
+   `thinking_budget`, `reasoning_effort` including `off_rejects_depth`,
+   MLX-only `loop_contrast`/`layer_contrast`, and non-vision `system_media`)
+   **without loading an unloaded model**. Inspect `system_media_placement`
+   (`2.0.438+`):
+   - `"native"`: `system_media` is already placed in `messages_payload["system"]`.
+   - `"first_user"`: the target model has `"vision"` without native
+     `"system_media"` (e.g. Gemma 4 or GGUF VLMs); `messages_payload["system"]`
+     stays plain text and callers prepend `resolved_system_media` to the first
+     `user` message's content blocks (`client_recipes.md`).
+   - `"dropped"`: target model lacks `"vision"`; `system_media` is recorded in
+     `dropped` and `resolved_system_media` is `[]`.
+   - `null`: the resolved stack carried no `system_media`.
+   Merge your `messages` array into `response["messages_payload"]` and POST
+   directly to `/v1/messages`, or bind `resolved_system_prompt`,
+   `resolved_system_media`, and `resolved_params` (1:1 store `SamplerParams`)
+   into `/v1/conversations`.
 
 If you expand a preset manually (e.g. offline or against servers older than
 `2.0.419`), follow the override-box rule, rename `enable_thinking` and

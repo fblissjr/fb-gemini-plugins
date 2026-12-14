@@ -513,3 +513,21 @@ the range spans.
   averaging introduced for `CustomVoice` in `2.0.426`); `2.0.428+` shares that
   conditioning with `Base` ICL's `speaker_embed` branch while keeping `ref_codes`
   and vocoder priming on the unmodified waveform.
+- **Before 2.0.429** (`2.0.432` for `orphan_min_age_seconds` and `413` store
+  quotas) named TTS voices were stored per-model inside `<model_dir>/voices/`
+  rather than the model-agnostic content-addressed `data/voices/` + SQLite
+  `voices` registry, `GET /v1/audio/voices` and global `DELETE
+  /v1/audio/voices/{name}` did not exist, `POST /v1/audio/voices` had no
+  `owner_app` or upload `acoustics`, and `GET /v1/admin/storage` / `POST
+  /v1/admin/storage/prune` did not exist.
+- **Before 2.0.433** (`2.0.437` for `/` namespace delimiters alongside `:`)
+  presets had no `composition` recipes or server-derived `kind`/`namespace`
+  fields, `GET /v1/presets` had no `?kind=`/`?namespace=` filters,
+  `/v1/presets/resolve` did not return `resolved_system_prompt`,
+  `resolved_system_media`, or `resolved_params` (nor accept `inline_media`),
+  and conversations had no `applied_preset_ids` stack.
+- **Before 2.0.438** `/v1/presets/resolve` and `/v1/conversations/{id}/generate`
+  dropped `system_media` on vision models lacking native `"system_media"`
+  template support (such as Gemma 4 or GGUF VLMs) rather than reporting
+  `system_media_placement: "first_user"` and hoisting images onto Turn 1 with
+  MLX APC prefix checkpointing.

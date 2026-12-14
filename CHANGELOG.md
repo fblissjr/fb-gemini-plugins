@@ -4,6 +4,16 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.9] - 2026-12-14
+
+### Changed
+
+- **`heylook-provider` (`v0.30.8` -> `v0.30.9`, verified against `heylookitsanllm 2.0.438`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), [`references/client_recipes.md`](skills/heylook-provider/skills/heylook-provider/references/client_recipes.md), [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md), and [`tests/test_recipes.py`](skills/heylook-provider/tests/test_recipes.py) for `2.0.433`–`2.0.438`:
+    - Documented server-derived preset `kind` (`base`/`lens`/`sampler`/`bundle`/`recipe`) and `namespace` (prefix before `:` or `/`, `null` for personal; `GET /v1/presets?kind=&namespace=`), recursive recipe `composition` stacks (`404` missing ref, `400` cycle/depth > 4, cap 64), `inline_media`, `resolved_system_prompt`/`resolved_system_media`/`resolved_params` on `/v1/presets/resolve`, and `conversations.applied_preset_ids`.
+    - Documented universal `system_media` `first_user` hoisting (`2.0.438+`): `system_media_placement: "native" | "first_user" | "dropped" | null` on `/v1/presets/resolve`, automatic Turn-1 hoisting on `/v1/conversations/{id}/generate` with cross-chat MLX APC prefix checkpointing, and a `hoist_system_media_to_first_user()` client helper in `client_recipes.md`.
+    - Added `Before 2.0.429`, `Before 2.0.433`, and `Before 2.0.438` compatibility boundaries to `references/older_servers.md`.
+
 ## [0.43.8] - 2026-12-14
 
 ### Changed

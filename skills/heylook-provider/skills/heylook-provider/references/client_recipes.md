@@ -290,7 +290,7 @@ they differ from `/v1/messages`.
 
 ```python
 def create_conversation(base: str, model_id: str, **fields) -> dict:
-    """fields: title, system_prompt, params (store key names), applied_preset_id."""
+    """fields: title, system_prompt, system_media, params (store key names), applied_preset_id, applied_preset_ids."""
     body = {"title": fields.pop("title", "untitled"), "model_id": model_id, **fields}
     r = httpx.post(f"{base}/v1/conversations", json=body, timeout=10)
     r.raise_for_status()
@@ -400,12 +400,15 @@ def build_preset_resolve_body(
     system: str | None = None,
     system_override: str | None = None,
     params: dict | None = None,
+    inline_media: bool | None = None,
 ) -> dict:
     """Build a POST /v1/presets/resolve request body.
 
-    `presets` accepts ids, external_keys, or exact names chained left-to-right.
+    `presets` accepts ids, external_keys, or exact names chained left-to-right
+    (including recursive recipe `composition` stacks on 2.0.433+).
     `params` uses store spellings (e.g. thinking_budget_tokens: 0 to uncap)
-    and wins last over all chained presets.
+    and wins last over all chained presets. Set `inline_media=False` to keep
+    compact blob URL refs instead of base64 in `resolved_system_media`.
     """
     body: dict = {"presets": list(presets), "model": model}
     if system is not None:
@@ -414,7 +417,32 @@ def build_preset_resolve_body(
         body["system_override"] = system_override
     if params:
         body["params"] = {k: v for k, v in params.items() if v is not None}
+    if inline_media is not None:
+        body["inline_media"] = bool(inline_media)
     return body
+
+
+def hoist_system_media_to_first_user(
+    messages: list[dict], system_media: list[dict]
+) -> list[dict]:
+    """Return a shallow-copied messages list with `system_media` prepended to
+    the first user turn (for vision models returning system_media_placement='first_user')."""
+    if not system_media:
+        return [dict(m) for m in messages]
+    out = [dict(m) for m in messages]
+    for idx, msg in enumerate(out):
+        if msg.get("role") != "user":
+            continue
+        content = msg.get("content")
+        if isinstance(content, list):
+            new_content = [*system_media, *content]
+        elif isinstance(content, str) and content:
+            new_content = [*system_media, {"type": "text", "text": content}]
+        else:
+            new_content = list(system_media)
+        out[idx] = {**msg, "content": new_content}
+        break
+    return out
 
 
 def sync_presets(
@@ -469,7 +497,10 @@ def resolve_presets_to_messages(
     r = httpx.post(f"{base}/v1/presets/resolve", json=body, headers=hdrs, timeout=15)
     r.raise_for_status()
     data = r.json()
-    return {**data["messages_payload"], "messages": messages}, data.get("dropped") or []
+    final_messages = messages
+    if data.get("system_media_placement") == "first_user" and data.get("resolved_system_media"):
+        final_messages = hoist_system_media_to_first_user(messages, data["resolved_system_media"])
+    return {**data["messages_payload"], "messages": final_messages}, data.get("dropped") or []
 
 
 def get_preset(base: str, id_or_key: str, *, api_key: str | None = None) -> dict:
