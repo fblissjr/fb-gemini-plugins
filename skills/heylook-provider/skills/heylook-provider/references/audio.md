@@ -57,7 +57,7 @@ embedding models) and **never** list `chat` in `capabilities`:
 | `prosody_axes` | Offered continuous axis names (e.g. `["warm", "whisper", "energetic", "urgent", "amused", "tender", "sigh", "stern"]`; `[]` when unsupported or unbound at load) |
 | `voices` | Merged deterministic list `[...builtin_voices, ...registered_voices]` (`voices[0]` stays the first built-in speaker when built-ins exist) |
 | `builtin_voices` | Checkpoint's native built-in speakers (`[]` on `Base`/`VoiceDesign`); use this for built-in speaker dropdowns |
-| `registered_voices` | Server-side cloned voices from `<model_dir>/voices/*.wav`; use this when managing `/v1/audio/voices` |
+| `registered_voices` | Model-agnostic managed voices from SQLite `voices` + content-addressed `data/voices/` (`2.0.429+`, overlaid via in-memory `VoiceRegistry` while keeping model weight folders read-only); use `GET/POST/DELETE /v1/audio/voices` to manage them |
 | `limits` | Enforced caps: `max_audio_bytes` (STT: 32 MiB); `max_input_chars` (8192), `max_ref_audio_bytes` (16 MiB), `max_ref_text_chars` (2048), `max_instruct_chars` (512), `max_prosody_axes` (`16`), `prosody_weight_min` (`-2.0`), `prosody_weight_max` (`2.0`), `streaming_interval_min_s` (`0.08`), `streaming_interval_max_s` (`2.0`) |
 
 Preload and warm any STT or TTS model without touching the LLM LRU via
@@ -222,23 +222,37 @@ and CoreAI ANE transcriptions (`409` / `499`).
 
 ## Named voice registry: `/v1/audio/voices`
 
-Upload a reference WAV once on any `voice_cloning` (`supports_ref_audio: true`)
-model — including donor-backed `CustomVoice` checkpoints — so per-clause
-`/v1/audio/speech` calls reference `voice: "<name>"` with zero per-request
-base64 upload:
+Upload a reference WAV once into the **model-agnostic** content-addressed voice
+store (`data/voices/<sha[:2]>/<sha>.wav` + SQLite `voices` with `COLLATE NOCASE`,
+preserved across `POST /v1/data/clear`; `2.0.429+`) so per-clause
+`/v1/audio/speech` calls on any cloning-capable model (`CustomVoice` or `Base`)
+reference `voice: "<name>"` with zero per-request base64 upload and model weight
+directories stay read-only:
 
-- `POST /v1/audio/voices` (`multipart/form-data`): `model`, `name` matching
+- `GET /v1/audio/voices` (`2.0.429+`, optional `?owner_app=` filter) returns
+  `{voices, total}` with `name`, `bytes`, `duration_s`, `sample_rate`,
+  `has_ref_text`, `sha256`, `owner_app`, `acoustics`, `created_at`,
+  `updated_at`, and `last_used_at` (throttled hourly on use; zero absolute
+  paths).
+- `POST /v1/audio/voices` (`multipart/form-data`): `name` matching
   `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$` (no `..`, and **cannot collide
-  case-insensitively with `engine.audio.builtin_voices`** — `422`), `file`
-  (valid RIFF/WAVE up to 16 MiB), optional `ref_text` (<=2048 chars),
-  `overwrite` (default `true`). Returns `201` (created) or `200` (overwritten)
-  with `{model, name, bytes, duration_s, sample_rate, has_ref_text, sha256}`,
+  case-insensitively with built-in speakers across any discovered TTS model**
+  — `422`), `file` (valid RIFF/WAVE up to 16 MiB), optional `model`, optional
+  `ref_text` (<=2048 chars), `overwrite` (default `true`), optional `owner_app`
+  (default `"user"`, regex `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`). Computes
+  stateless WAV `acoustics`, enforces managed store quotas (`HEYLOOK_MAX_VOICES`
+  default `256`, `HEYLOOK_MAX_VOICES_BYTES` default `512 MiB` unique bytes ->
+  `413`; `2.0.432+`), logs a `WARNING` if `overwrite=true` changes `owner_app`,
+  returns `201` (created) or `200` (overwritten) with
+  `{model, name, bytes, duration_s, sample_rate, has_ref_text, sha256, owner_app, acoustics}`,
   and atomically evicts `PreparedVoiceCache`, `SpeakerEmbedCache`, and
-  `TalkerPrefixCache` entries in the worker. Returns `409` when
+  `TalkerPrefixCache` entries across all loaded TTS models. Returns `409` when
   `overwrite=false` and the voice already exists.
-- `DELETE /v1/audio/voices/{model}/{name}` deletes the registered voice and
-  evicts all three worker caches (`{deleted: true, model, name}`; `404` if
-  missing; `422` if `name` matches a built-in speaker).
+- `DELETE /v1/audio/voices/{name}` (`2.0.429+`, plus backward-compatible
+  `DELETE /v1/audio/voices/{model}/{name}`) deletes the voice globally, unlinks
+  its WAV only when its `sha256` refcount reaches `0`, and evicts all three
+  worker caches across all loaded TTS models (`{deleted: true, model, name}`;
+  `404` if missing; `422` if `name` matches a built-in speaker).
 
 ## Errors
 
@@ -249,6 +263,7 @@ base64 upload:
 | 403 | Unknown `Host` header, or cross-origin / `same-site` `POST` / `DELETE` (`csrf_rejected`) |
 | 404 | Unknown model id or unknown voice name on `DELETE` |
 | 409 | Cancelled request, or `overwrite=false` on an existing voice |
+| 413 | Managed voice store quota reached (`HEYLOOK_MAX_VOICES` or `HEYLOOK_MAX_VOICES_BYTES`; `2.0.432+`) |
 | 422 | Extra field on `/speech`, non-WAV or oversized upload, `stream=true` with `wav`, statically unsupported `ref_audio` / `instruct` / `prosody` / `stream`, unknown/duplicate/out-of-range `prosody` weight, out-of-range or non-integer `seed`, local path in `ref_audio`, unknown `voice`, built-in speaker name collision on `/voices`, or invalid voice slug |
 | 499 | Cancelled in-flight CoreAI ANE transcription |
 | 500 | Worker inference failure |

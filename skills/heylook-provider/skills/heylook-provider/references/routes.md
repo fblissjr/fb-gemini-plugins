@@ -54,7 +54,7 @@ boundaries (`docs/api_integration.md` §12):
 | `POST /v1/embeddings` | One vector per input item across MLX, gguf, and non-evicting `coreai-ane` (`embeddings.md`) |
 | `POST /v1/audio/transcriptions` | Multipart WAV STT on an isolated MLX or CoreAI/CoreML ANE worker with concurrent stateless `acoustics` (`audio.md`) |
 | `POST /v1/audio/speech` | Streaming containerless PCM16 or WAV TTS with optional `instruct` and continuous `prosody` steering (`audio.md`) |
-| `POST /v1/audio/voices`, `DELETE /v1/audio/voices/{model}/{name}` | Register or delete a server-side named TTS voice with atomic 3-cache eviction and built-in name guard (`audio.md`) |
+| `GET/POST /v1/audio/voices`, `DELETE /v1/audio/voices/{name}` | List (optional `?owner_app=`), register (with `owner_app`, upload `acoustics`, and quotas), or globally delete model-agnostic named TTS voices with multi-model 3-cache eviction and cross-model built-in name guard (`audio.md`; compat `DELETE /v1/audio/voices/{model}/{name}` retained) |
 
 ## Conversation store
 
@@ -239,6 +239,7 @@ presets sync` (`2.0.343+`; `--bundled` in `2.0.357+`; `system_media` +
 | `GET/PUT/DELETE /v1/admin/models/{id}/chat-template` | Read, override (`chat_template.heylook.jinja`) or reset the chat template in force; gguf reads also report `engine_gaps` (static scan for Python methods `llama-server` lacks) |
 | `GET/PUT /v1/admin/config`, `DELETE /v1/admin/config/{key}` | Server operational settings, plus read-only `access: {enabled, source, source_detail, admin_token_enabled, error?}` (never includes the key) |
 | `GET /v1/admin/config/logs?stream={events\|metrics}&limit=` | Recent observability JSONL records, newest first (`limit` 1-500) |
+| `GET /v1/admin/storage`, `POST /v1/admin/storage/prune` (admin) | Inspect managed disk usage (DB/WAL, voices by `owner_app`, fresh/stale prefix snapshots, logs, research artifacts; zero absolute paths) and dry-run/prune stale snapshots & aged unreferenced voice files (`dry_run: true`, `orphan_min_age_seconds: 60` defaults; `2.0.429+` / `2.0.432+`) |
 | `POST /v1/admin/reload` | Re-read config and clear loaded models without a restart |
 
 Admin config writes answer **409** when the server runs with

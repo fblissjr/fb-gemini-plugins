@@ -4,6 +4,13 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.8] - 2026-12-14
+
+### Changed
+
+- **`heylook-provider` (`v0.30.7` -> `v0.30.8`, verified against `heylookitsanllm 2.0.434`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/audio.md`](skills/heylook-provider/skills/heylook-provider/references/audio.md), [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), and [`references/embeddings.md`](skills/heylook-provider/skills/heylook-provider/references/embeddings.md) for `2.0.429+`–`2.0.432+`: model-agnostic content-addressed managed voice store (`data/voices/` + SQLite `voices`), `GET /v1/audio/voices` (`?owner_app=`), model-agnostic `DELETE /v1/audio/voices/{name}`, upload `owner_app` + `acoustics` + `413` quotas (`HEYLOOK_MAX_VOICES`, `HEYLOOK_MAX_VOICES_BYTES`), `GET /v1/admin/storage` & `POST /v1/admin/storage/prune` (`dry_run: true`, `orphan_min_age_seconds: 60`), and interleaved multimodal `EmbeddingGemma 2` `prompt_name` alignment across MLX and `coreai-ane`.
+
 ## [0.43.7] - 2026-12-13
 
 ### Changed

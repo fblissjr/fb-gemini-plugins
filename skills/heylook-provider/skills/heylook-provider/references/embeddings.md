@@ -98,11 +98,14 @@ Pick prompt names, widths, and limits from this object, never from an example.
   compact images on `coreai-ane` or `140` on MLX for cross-runtime alignment).
   Unsupported values answer `400`; bool/float/`<= 0` answer `422`.
 - Omit `prompt_name` for no prefix; a named one is applied once, before the
-  content. On `EmbeddingGemma 2`, apply `task:` prompt names (`SearchQuery`,
-  `Document`, `Classification`, `Clustering`, `SentenceSimilarity`, etc.) to
-  **text-only** items; omit `prompt_name` on single-media items and interleaved
-  multimodal items (`[image, text]`, `[audio, text]`) so the model sees raw
-  multimodal layout without a text-only task prefix.
+  leading user block on both MLX and `coreai-ane` (matching
+  `chat_template.jinja`, including media-first interleaved items like
+  `[image, text]` or `[image, audio]`; `2.0.431+`). On `EmbeddingGemma 2`,
+  `task:` prompt names (`SearchQuery`, `Document`, `Classification`,
+  `Clustering`, `SentenceSimilarity`, etc.) belong on **text-only** items; omit
+  `prompt_name` on single-media and interleaved multimodal items (`[image, audio]`,
+  `[image, text]`, `[audio, text]`, `[image, audio, text]`, `[video, text]`) so
+  the model sees raw multimodal layout without a text-only task prefix.
 - **The body is strict.** Any field beyond `model`, `input`, `dimensions` and
   `vision_tokens` is a 422 (`extra_forbidden`), a sampler knob included. This is
   the reverse of `/v1/messages`, which ignores unknown fields.
