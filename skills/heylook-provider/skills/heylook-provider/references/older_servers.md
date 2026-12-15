@@ -540,3 +540,6 @@ the range spans.
 - **Before 2.0.458** `performance.sampling` (`{values, sources, dropped?}`
   effective-settings receipt on `/v1/messages` and `message_stop.performance`)
   was not emitted.
+- **Before 2.0.460** server-side `GET /v1/presets/export` and
+  `POST /v1/presets/import` did not exist (clients serialized/parsed preset
+  JSON/Markdown/ZIP files locally or called `POST /v1/presets/sync`).

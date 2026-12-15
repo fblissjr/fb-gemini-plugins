@@ -4,6 +4,13 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.11] - 2026-12-15
+
+### Changed
+
+- **`heylook-provider` (`v0.30.11` -> `v0.30.12`, verified against `heylookitsanllm 2.0.464`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), [`references/wire_reference.md`](skills/heylook-provider/skills/heylook-provider/references/wire_reference.md), and [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md) for `heylookitsanllm 2.0.459`–`2.0.464`: documented server-first `GET /v1/presets/export` (single JSON w/ base64-inlined `system_media`, single MD, or flat ZIP) and `POST /v1/presets/import` (`dry_run` / `overwrite`), slash-containing `external_key` support on `PUT`/`DELETE /v1/presets/{id}` (`2.0.459+`), canonical `performance.sampling.dropped[].reason` enum values (`"thinking_disabled" | "unsupported_depth" | "unsupported_capability"`), and the `< 2.0.460` compatibility boundary.
+
 ## [0.43.10] - 2026-12-15
 
 ### Changed
