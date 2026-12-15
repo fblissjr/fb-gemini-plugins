@@ -51,7 +51,7 @@ also send unchanged); when the gate is off, any non-empty placeholder string
 satisfies the SDK. Note three SDK tradeoffs: (1) `max_tokens` is mandatory in the
 SDK and overrides heylook's cascade floor/vendor config; (2) heylook
 extensions (`min_p`, `repetition_penalty`, `presence_penalty`, `seed`,
-`reasoning_effort`, `response_format`) must ride `extra_body`; and (3) the SDK
+`reasoning_effort`) must ride `extra_body`; and (3) the SDK
 drops `heylook_progress` and `message_stop.performance`. Use raw `httpx`/`fetch`
 (`references/client_recipes.md`) when you need cascade defaults or telemetry.
 
@@ -68,7 +68,7 @@ drops `heylook_progress` and `message_stop.performance`. Use raw `httpx`/`fetch`
 | `include_performance` | nothing; telemetry is unconditional (never a field on this wire since 1.79.49) |
 | `X-Request-ID` | unchanged, same cancellation endpoint |
 | `stop` | `stop_sequences` (honoured; `stop_reason: "stop_sequence"`) |
-| `response_format` | `response_format`, same shape |
+| `response_format` | Do not port (we do not use grammar-constrained decoding; prompt for format in `system` or a text `addon` preset and validate client-side) |
 | `tools`, `tool_choice` | Anthropic function-tool shape (`{name, description, input_schema}` + `auto`/`any`/`none`/`{type: "tool", name}`), gated on `"tools"` capability (`2.0.283+`) |
 
 Sampler knobs (`temperature`, `top_p`, `top_k`, `min_p`, `repetition_penalty`,

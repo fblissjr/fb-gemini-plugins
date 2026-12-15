@@ -152,9 +152,9 @@ Plus the deliberate spec differences (`thinking` also takes a bool, depth is
 each model's own `reasoning_effort` vocabulary, `system` accepts `text`+`image`
 blocks on `"system_media"` models, user turns accept zero-MP4 `frames` bursts
 or clips on `"video"` MLX models, engine-neutral `tools` / `tool_choice` gated
-on `"tools"`, `response_format` is OpenAI's shape, removed and misspelt fields
+on `"tools"`, grammar-constrained `response_format` is not used (prompt for format + parse client-side instead), removed and misspelt fields
 are refused while other unknown fields are ignored, and heylook's stream
-extensions including `performance.decoding`), alongside isolated non-evicting
+extensions including `performance.decoding` and `performance.sampling`), alongside isolated non-evicting
 workers for Apple Neural Engine `coreai-ane` embeddings and STT, streaming
 containerless PCM16 TTS (`/v1/audio/speech`) with simultaneous cloning,
 `instruct`, and continuous `prosody` steering, and server-side named voices
