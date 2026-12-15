@@ -29,7 +29,6 @@ specific model families served by heylook.
 | `temperature`, `top_p`, `top_k`, `min_p`, `seed` | **Active** | Preserved | Lossless **Sun et al. block verification** (`2.0.421+`); stateless per-request `mx.random.key` (`2.0.422+`) |
 | `presence_penalty`, `repetition_penalty` | **Active** (`mtp` & `dflash`) | Preserved | MLX counts generated tokens only; GGUF includes prompt tail |
 | `thinking.budget_tokens` & live `reasoning-end` | **Active** (`mtp` & `dflash`) | Preserved | Forces clean thought close and transitions directly to reply; `/v1/cache/warm` persists drafter KV |
-| `response_format` (`json_schema` / `json_object`) | Disabled for turn | Preserved | Grammar masking forces undrafted decode |
 | `layer_contrast` (DoLa) / `loop_contrast` | Disabled for turn | Preserved | `layer_contrast` passes through `<think>` (`0.0`) until reply |
 | Prompts exceeding `draft_max_context` | Disabled for turn | Preserved | Reported in `performance.decoding.draft_blocked` |
 
@@ -105,8 +104,7 @@ specific model families served by heylook.
     deploying a checkpoint re-quantized from 8-bit down to 4-bit.
   - On `2.0.386`–`2.0.388+`, Gemma 4 runs exact sparse top-K Leviathan MTP
     verification, zero-extra-RAM load-time Q/K(/V) fusion, and a fused `T=1`
-    Metal `Experts` kernel on undrafted turns (such as `response_format` or
-    `layer_contrast`).
+    Metal `Experts` kernel on undrafted turns (such as `layer_contrast`).
 
 ---
 

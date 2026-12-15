@@ -4,6 +4,14 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.12] - 2026-12-15
+
+### Changed
+
+- **`heylook-provider` (`v0.30.12` -> `v0.30.13`, verified against `heylookitsanllm 2.0.469`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/wire_reference.md`](skills/heylook-provider/skills/heylook-provider/references/wire_reference.md), [`references/gemini_migration.md`](skills/heylook-provider/skills/heylook-provider/references/gemini_migration.md), and [`references/model_guidance.md`](skills/heylook-provider/skills/heylook-provider/references/model_guidance.md) for `heylookitsanllm 2.0.469`: grammar-constrained `response_format` was removed from `/v1/messages` and now returns `422` (specify structure in `system` / composable text `addon` presets or use Anthropic `tools`; `/v1/audio/speech` `response_format` is unaffected).
+  - Removed obsolete legacy reference files `references/older_servers.md` (−545 lines) and `references/openai_wire.md` (−124 lines), bringing `SKILL.md` cleanly under Antigravity's `24,000`-byte `--strict` cap.
+
 ## [0.43.11] - 2026-12-15
 
 ### Changed

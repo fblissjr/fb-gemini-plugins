@@ -4,8 +4,7 @@ Field, block, event and error reference for heylook's Messages endpoint, read
 out of `src/heylook_llm/schema/messages.py`, `schema/responses.py`,
 `content_blocks.py`, `messages_api.py`, `stop_sequences.py`,
 `perf_collector.py` and `providers/contract.py`. The heylookitsanllm version it
-states is in SKILL.md's frontmatter, one home for that number. Every older
-behaviour is in `older_servers.md`, not here.
+states is in SKILL.md's frontmatter, one home for that number.
 
 The live `/openapi.json` outranks this file: it is generated from the same
 Pydantic models at boot. Use this for the shape and the reasoning; use the
@@ -38,9 +37,6 @@ schema to confirm a bound.
   // thinking
   "thinking":                true,  // or {"type": "enabled"|"disabled", "budget_tokens": N} (0 = explicit uncap sentinel)
   "reasoning_effort":        "<a word from engine.thinking.depth.values>",
-
-  // structured output (OpenAI's shape)
-  "response_format":         { "type": "json_schema", "json_schema": { "schema": { } } },
 
   // function tools (Anthropic's shape, gated on "tools" capability)
   "tools":                   [{ "name": "get_weather", "description": "...", "input_schema": { "type": "object", "properties": {} } }],
@@ -150,11 +146,9 @@ older builds returned `engine.thinking: null` until cleaned in
 | `changes_prefix` | Switching depth changes the rendered prompt prefix, so it costs prompt-cache reuse |
 | `unknown` | What the template does with a value it does not recognise: `raises`, `ignored`, `verbatim` or `fallback`. Under `verbatim` any word is accepted, so offer a text box with `values` as suggestions |
 
-### Structured output (do not use)
+### Structured output (`response_format` removed)
 
-**Policy: do not use `response_format` / grammar-constrained decoding in our apps — we do not use constrained decoding (GBNF/outlines logit masking) and do not plan to.** It forces undrafted decode, reduces output flexibility, and fails with 400 on harmony models, masked-diffusion models, and continuations. Instead, describe the desired format in `system` or a composable text `addon` preset (with optional `tags`) and validate client-side in your parser.
-
-*(Legacy server reference only: `/v1/messages` still accepts OpenAI-shaped `response_format` — `{"type": "json_schema", "json_schema": {"schema": {...}}}`, `{"type": "json_object"}`, or `{"type": "text"}` — and returns 400 / in-band `invalid_request_error` where unsupported or refused by llama-server.)*
+`/v1/messages` rejects `response_format` with **422** (removed in `2.0.469`): heylook does not use grammar/outlines constrained decoding (GBNF/`llguidance` logit masking). When an app needs structured output, describe the desired format in `system` or a composable text `addon` preset (with optional `tags`), or use Anthropic `tools`, and validate client-side in your parser. *(Unrelated: `response_format: "pcm" | "wav"` on `POST /v1/audio/speech` selects audio encoding.)*
 
 ### Tools
 
@@ -196,6 +190,7 @@ sends, which are refused with a 422 that names the fix:
 | `vision_tokens` | 422: removed; cap pixels client-side and ask `image-plan` for the cost |
 | `sampler`, `preset`, `preset_id` | 422: named sampler bundles were removed and `/v1/messages` is stateless; send sampler fields directly or resolve stored `/v1/presets` via `POST /v1/presets/resolve` |
 | `steering` | 422: LLM activation steering was removed (`2.0.403`); TTS `prosody` on `/v1/audio/speech` is unaffected |
+| `response_format` | 422: grammar-constrained decoding was removed (`2.0.469`); specify structure in `system` / text `addon` presets or use `tools` (`/v1/audio/speech` `response_format` is unaffected) |
 | `show_special_tokens: true` | 422; `false` is what the server does anyway |
 | `enable_thinking` | 422: send `thinking` |
 | `max_new_tokens` | 422: send `max_tokens` |
@@ -521,7 +516,7 @@ not apply is `null` in both modes.
 | `thinking_duration_ms`, `content_duration_ms` | Time from the first emitted segment of each kind to its end, in both modes. `0` is a real value: under one millisecond, as when a short answer is released in one piece |
 | `peak_memory_gb` | MLX only: generation on gguf runs in a subprocess that does not report it |
 | `cache` | `{prompt_tokens, cached_tokens, processed_tokens, outcome, cause, reason, vision_cached_images, vision_total_images}`; `outcome` is `reused`, `miss` or `ineligible`; `vision_cached_images` / `vision_total_images` report per-image/video ViT hits on `b1_runner`; see Multi-turn history and prompt caching for `cause` values |
-| `speculative` | When a drafter ran: `{drafted, accepted, emitted, acceptance_rate, draft_share}`; the two rates are different quantities. MLX drafts too (a sibling drafter folder, nested `<model>/mtp/`, quantized `*-MTP-<quant>` folder since `v2.0.269`, built-in MTP head, or opt-in `DFlash` / causal sliding-window `DFlash2` on `b1_runner` since `v2.0.421`): MLX `b1_runner` (`kind == "mtp"` and `kind == "dflash"`) reports `drafted`, `accepted`, `emitted`, `acceptance_rate`, and `draft_share` (matching gguf), while the fallback `BatchGenerator` path leaves `drafted` and `acceptance_rate` `null`. On MLX `b1_runner`, both `kind == "mtp"` and `kind == "dflash"` persist stateful drafter KV in `PrefixCacheStore` / `/v1/cache/warm` and support `presence_penalty`, `repetition_penalty`, `thinking.budget_tokens`, and non-greedy sampling via Sun et al. lossless block verification (`v2.0.421+`; `Qwen4-35B-A3B` keeps fused-MoE MTP as default while supporting `DFlash2` opt-in). Structured output (`response_format`), logit bias, `layer_contrast`/`loop_contrast`, and prompts exceeding `draft_max_context` (`v2.0.246`) run undrafted and carry no `performance.speculative` |
+| `speculative` | When a drafter ran: `{drafted, accepted, emitted, acceptance_rate, draft_share}`; the two rates are different quantities. MLX drafts too (a sibling drafter folder, nested `<model>/mtp/`, quantized `*-MTP-<quant>` folder since `v2.0.269`, built-in MTP head, or opt-in `DFlash` / causal sliding-window `DFlash2` on `b1_runner` since `v2.0.421`): MLX `b1_runner` (`kind == "mtp"` and `kind == "dflash"`) reports `drafted`, `accepted`, `emitted`, `acceptance_rate`, and `draft_share` (matching gguf), while the fallback `BatchGenerator` path leaves `drafted` and `acceptance_rate` `null`. On MLX `b1_runner`, both `kind == "mtp"` and `kind == "dflash"` persist stateful drafter KV in `PrefixCacheStore` / `/v1/cache/warm` and support `presence_penalty`, `repetition_penalty`, `thinking.budget_tokens`, and non-greedy sampling via Sun et al. lossless block verification (`v2.0.421+`; `Qwen4-35B-A3B` keeps fused-MoE MTP as default while supporting `DFlash2` opt-in). Logit bias, `layer_contrast`/`loop_contrast`, and prompts exceeding `draft_max_context` (`v2.0.246`) run undrafted and carry no `performance.speculative` |
 | `decoding` | When decoding modifiers or draft blockers applied (`v2.0.340+`): `{layer_contrast, layer_contrast_ref_layer, loop_contrast, draft_blocked}` (`draft_blocked`: `"layer_contrast" | "loop_contrast" | "logits_processor" | "max_context"`) |
 | `sampling` | Effective sampling receipt (`v2.0.458+`): `{values, sources, dropped?}` produced by the shared cascade on both MLX and gguf. `values` holds the decode settings actually used; `sources` maps each key to its winning cascade layer (`"default" | "vendor" | "model" | "request"`); optional `dropped` (`[{key, source, reason}]`) lists non-fatal cascade skips of stored defaults with short enum `reason` (`"thinking_disabled" | "unsupported_depth" | "unsupported_capability"`, `v2.0.459+`; explicit invalid request controls still return HTTP 400) |
 
@@ -534,7 +529,7 @@ Aggregates are at `GET /v1/performance/profile/{1h|6h|24h|7d}`.
 | Code | Condition | Body |
 |---|---|---|
 | 400 | No `model`, or an unknown or disabled one | reason plus available ids in `detail` |
-| 400 | The model refuses the input: generation sent to an embedding model, images to a text-only model, audio to any MLX model, an image on a non-user turn on MLX, an undecodable image, a local file path on MLX, a prompt over the context window, an unoffered `reasoning_effort`, `budget_tokens` on an MLX harmony model, a trailing assistant turn with media the template cannot continue, `response_format` where it is refused (non-streaming; on a stream, see In-band errors) | message in `detail` |
+| 400 | The model refuses the input: generation sent to an embedding model, images to a text-only model, audio to any MLX model, an image on a non-user turn on MLX, an undecodable image, a local file path on MLX, a prompt over the context window, an unoffered `reasoning_effort`, `budget_tokens` on an MLX harmony model, a trailing assistant turn with media the template cannot continue (non-streaming; on a stream, see In-band errors) | message in `detail` |
 | 401 | Server-wide access gate is enabled and `x-api-key` / `Authorization: Bearer` / `heylook_session` cookie is missing or wrong (`{"error":{"code":"auth_required"}}`, plus `WWW-Authenticate: Bearer`), or `X-Heylook-Admin-Token` is missing on an admin route | `detail` + `error.code = "auth_required"` (HTML login page when `Accept: text/html` on non-`/v1/` and non-`/api/` GET/HEAD) |
 | 403 | Host check (`Host` header is not an IP, `localhost`, one of the machine's own names, or an `allowed_hosts` entry in `heylook.toml`), **or** state-changing `Origin` / `Sec-Fetch-Site` check (`POST`/`PUT`/`PATCH`/`DELETE` or WebSocket with `Sec-Fetch-Site` in `cross-site`/`same-site` or `Origin` not matching `Host` / recognized `X-Forwarded-Host`) | `detail` names `allowed_hosts` fix, or `{"error":{"code":"csrf_rejected"}}` |
 | 409 | Conflict or unloaded model: a conversation-store write while that conversation is generating, a preset `name` or `external_key` collision on create/update/`POST /v1/presets/sync`, or `/image-plan`/`/prompt`/`/snapshot` asked of an unloaded model | `{"error":{"code":"generation_in_progress"}}` for conversation writes (restore the user's text and retry after the run ends), or `detail` naming the collision / unloaded model |
