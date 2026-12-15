@@ -150,16 +150,11 @@ older builds returned `engine.thinking: null` until cleaned in
 | `changes_prefix` | Switching depth changes the rendered prompt prefix, so it costs prompt-cache reuse |
 | `unknown` | What the template does with a value it does not recognise: `raises`, `ignored`, `verbatim` or `fallback`. Under `verbatim` any word is accepted, so offer a text box with `values` as suggestions |
 
-### Structured output
+### Structured output (do not use)
 
-`response_format` is OpenAI's shape, which llama-server also takes:
-`{"type": "json_schema", "json_schema": {"schema": {...}}}` makes the reply a
-JSON document matching the schema; `{"type": "json_object"}` any JSON object;
-`{"type": "text"}` free text. Thinking is not constrained. It is a 400 on
-harmony models, on masked-diffusion models, and combined with a continuation.
-On gguf, llama-server compiles the schema itself and can still refuse one; that
-refusal is a 400 (or an in-band `invalid_request_error`) in llama-server's
-words.
+**Policy: do not use `response_format` / grammar-constrained decoding in our apps — we do not use constrained decoding (GBNF/outlines logit masking) and do not plan to.** It forces undrafted decode, reduces output flexibility, and fails with 400 on harmony models, masked-diffusion models, and continuations. Instead, describe the desired format in `system` or a composable text `addon` preset (with optional `tags`) and validate client-side in your parser.
+
+*(Legacy server reference only: `/v1/messages` still accepts OpenAI-shaped `response_format` — `{"type": "json_schema", "json_schema": {"schema": {...}}}`, `{"type": "json_object"}`, or `{"type": "text"}` — and returns 400 / in-band `invalid_request_error` where unsupported or refused by llama-server.)*
 
 ### Tools
 

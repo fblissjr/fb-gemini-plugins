@@ -4,6 +4,15 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.10] - 2026-12-15
+
+### Changed
+
+- **`heylook-provider` (`v0.30.9` -> `v0.30.11`, verified against `heylookitsanllm 2.0.458`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), [`references/wire_reference.md`](skills/heylook-provider/skills/heylook-provider/references/wire_reference.md), [`references/client_recipes.md`](skills/heylook-provider/skills/heylook-provider/references/client_recipes.md), [`references/gemini_migration.md`](skills/heylook-provider/skills/heylook-provider/references/gemini_migration.md), and [`references/older_servers.md`](skills/heylook-provider/skills/heylook-provider/references/older_servers.md):
+    - Synced to `heylookitsanllm 2.0.458`: `GET /v1/presets/schema`, optional `model` + resolution trace (`system_segments`, `param_sources`, `shadowed`, `resolved_tags`) on `/v1/presets/resolve`, `presets.tags` / `channels` / `media` kind, wire `kind: "lens"` -> `"addon"` (`2.0.456`), and per-turn `performance.sampling` (`{values, sources, dropped?}`) effective-settings receipt on `/v1/messages` (`2.0.458`).
+    - Made explicit in `SKILL.md`, `references/wire_reference.md`, and `references/gemini_migration.md` that our apps do **not** use grammar-constrained decoding (`response_format` `json_schema`/`json_object`) and do not plan to — use prompt instructions / text `addon` presets + client-side validation instead.
+
 ## [0.43.9] - 2026-12-14
 
 ### Changed

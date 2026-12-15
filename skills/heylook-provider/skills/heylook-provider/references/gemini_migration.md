@@ -21,7 +21,7 @@ second backend.
 | `generationConfig.topP` / `topK` | `top_p` / `top_k` |
 | `generationConfig.seed` | `seed` |
 | `generationConfig.stopSequences` | `stop_sequences` (matched on reply text only, not thinking) |
-| `generationConfig.responseMimeType` + `responseSchema` | `response_format: {"type": "json_schema", "json_schema": {"schema": ...}}` (not on harmony or diffusion models) |
+| `generationConfig.responseMimeType` + `responseSchema` | **Do not port to `response_format`** (we do not use grammar-constrained decoding); specify the format in `system` (or a text `addon` preset) and parse/validate client-side |
 | `generationConfig.thinkingConfig` | `thinking` (bool, or `{"type", "budget_tokens"}` on models with `thinking_budget`) plus `reasoning_effort` in the model's own vocabulary |
 | `candidates[].content.parts[].text` | a `text` output block |
 | `candidates[].finishReason` | `stop_reason` (`end_turn` / `max_tokens` / `stop_sequence`) |
@@ -66,11 +66,7 @@ one candidate whose parts you join. heylook returns typed blocks where
 `thinking` and `text` are distinct. Joining everything puts the model's
 reasoning into your product's output.
 
-**Structured output is per model.** `response_format` constrains the reply
-to a schema, but it is a 400 on harmony and masked-diffusion models, so a
-provider layer that assumes Gemini's `responseSchema` always works needs a
-fallback: ask for the format in the prompt and parse defensively. There are
-no `logprobs` (removed, 422).
+**Do not port Gemini's `responseSchema` to `response_format`.** We do not use grammar/outlines constrained decoding on heylook and do not plan to (`response_format` masks logits, disables speculative drafting, and returns 400 on harmony models, masked-diffusion models, and continuations). Ask for the format in `system` (or a composable text `addon` preset) and parse/validate defensively in your client. There are no `logprobs` (removed, 422).
 
 **Latency has a different first-request shape.** Gemini is a warm hosted
 endpoint. heylook loads nothing at startup and keeps one model resident by
