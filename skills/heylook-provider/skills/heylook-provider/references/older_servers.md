@@ -531,3 +531,12 @@ the range spans.
   template support (such as Gemma 4 or GGUF VLMs) rather than reporting
   `system_media_placement: "first_user"` and hoisting images onto Turn 1 with
   MLX APC prefix checkpointing.
+- **Before 2.0.448** `GET /v1/presets/schema` did not exist, `POST
+  /v1/presets/resolve` required `model` and did not return resolution trace
+  fields (`system_segments`, `param_sources`, `shadowed`, `resolved_tags`),
+  and presets had no `tags`, `channels`, `?tag=` filter, or `"media"` kind.
+- **Before 2.0.456** composable add-on presets reported `kind: "lens"` (and
+  `?kind=lens`) rather than `kind: "addon"`.
+- **Before 2.0.458** `performance.sampling` (`{values, sources, dropped?}`
+  effective-settings receipt on `/v1/messages` and `message_stop.performance`)
+  was not emitted.

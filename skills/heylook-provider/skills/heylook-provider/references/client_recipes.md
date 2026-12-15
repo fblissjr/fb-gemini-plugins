@@ -395,7 +395,7 @@ def build_preset_sync_body(
 
 def build_preset_resolve_body(
     presets: list[str],
-    model: str,
+    model: str | None = None,
     *,
     system: str | None = None,
     system_override: str | None = None,
@@ -406,11 +406,15 @@ def build_preset_resolve_body(
 
     `presets` accepts ids, external_keys, or exact names chained left-to-right
     (including recursive recipe `composition` stacks on 2.0.433+).
+    `model` is optional on 2.0.448+ (omitting it returns unfitted composition
+    and trace fields `system_segments`, `param_sources`, `shadowed`, `resolved_tags`).
     `params` uses store spellings (e.g. thinking_budget_tokens: 0 to uncap)
     and wins last over all chained presets. Set `inline_media=False` to keep
     compact blob URL refs instead of base64 in `resolved_system_media`.
     """
-    body: dict = {"presets": list(presets), "model": model}
+    body: dict = {"presets": list(presets)}
+    if model is not None:
+        body["model"] = model
     if system is not None:
         body["system"] = system
     if system_override is not None:

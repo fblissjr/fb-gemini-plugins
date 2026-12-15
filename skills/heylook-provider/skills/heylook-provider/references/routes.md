@@ -149,20 +149,21 @@ chat page uses it.
 
 | Route | Purpose |
 |---|---|
-| `GET/POST /v1/presets` | List `{presets, total}` (not paged; optional `?kind=` and `?namespace=` filters, `?namespace=` empty matches personal presets); create (201; optional `system_media`, `external_key`, `seeded_sha256`, `prompt_mode`, `composition`; duplicate `name` or `external_key` 409, blank 400) |
+| `GET /v1/presets/schema` | Machine-readable preset & sampler contract (`{channels, kinds, sampler_fields}`) derived from `ChatRequest` bounds & `SAMPLER_FIELD_SPECS` (`2.0.448+`) |
+| `GET/POST /v1/presets` | List `{presets, total}` (not paged; optional `?kind=`, `?namespace=` empty for personal, and `?tag=` filters); create (201; optional `system_media`, `tags`, `external_key`, `seeded_sha256`, `prompt_mode`, `composition`; duplicate `name` or `external_key` 409, blank 400) |
 | `GET /v1/presets/{id_or_key}` | Fetch one preset by internal `id` first, falling back to `external_key` (accepts slash-containing keys such as `writing/editor` raw or percent-encoded) |
-| `PUT/DELETE /v1/presets/{id}` | Patch top-level fields (`name`, `system_prompt`, `system_media`, `params`, `external_key`, `seeded_sha256`, `prompt_mode`, `composition`; omitting `system_media` preserves images, `[]` clears; duplicate `name`/`external_key` 409), delete |
+| `PUT/DELETE /v1/presets/{id}` | Patch top-level fields (`name`, `system_prompt`, `system_media`, `params`, `tags`, `external_key`, `seeded_sha256`, `prompt_mode`, `composition`; omitting `system_media` preserves images, `[]` clears; duplicate `name`/`external_key` 409), delete (resolves `id` or `external_key`) |
 | `GET /v1/presets/{id}/system-media/{media_id}` | A stored preset `system_media` image blob |
-| `POST /v1/presets/sync` | Idempotent batch sync (`mode: "dry_run" \| "apply"`, default `"dry_run"`; flags `overwrite`, `auto_update`, `sync_params`, `reset_params`; preserves `prompt_mode` & `composition`; `409` on name/`external_key` collision) |
-| `POST /v1/presets/resolve` | Chain one or more presets (`presets: [id \| external_key \| exact name]`) left-to-right against `model` with optional caller `system`, `system_override`, `params`, and `inline_media` (`true` default; `false` keeps compact blob URL refs), recursively expanding recipe `composition` stacks (`404` missing ref, `400` cycle/depth > 4, max 64 expanded) and returning `{model, messages_payload, resolved_system_prompt, resolved_system_media, system_media_placement, resolved_params, resolved_presets, dropped}` without loading an unloaded model |
-| `GET /v1/presets/{id_or_key}/resolve?model=<id>` | Convenience single-preset resolver (`id` first, fallback `external_key`; optional `system`, `system_override`, and `inline_media` query params) returning the same resolved shape without loading the model |
+| `POST /v1/presets/sync` | Idempotent batch sync (`mode: "dry_run" \| "apply"`, default `"dry_run"`; flags `overwrite`, `auto_update`, `sync_params`, `reset_params`; preserves `prompt_mode`, `composition`, & `tags`; `409` on name/`external_key` collision) |
+| `POST /v1/presets/resolve` | Chain one or more presets (`presets: [id \| external_key \| exact name]`) left-to-right, optionally fitted to `model` (`model` optional on `2.0.448+`), with optional caller `system`, `system_override`, `params`, and `inline_media` (`true` default; `false` keeps compact blob URL refs), recursively expanding recipe `composition` stacks (`404` missing ref, `400` cycle/depth > 4, max 64 expanded) and returning `{model, messages_payload, resolved_system_prompt, resolved_system_media, system_media_placement, resolved_params, resolved_presets, resolved_tags, system_segments, param_sources, shadowed, dropped}` without loading an unloaded model |
+| `GET /v1/presets/{id_or_key}/resolve[?model=<id>]` | Convenience single-preset resolver (`id` first, fallback `external_key`; optional `model`, `system`, `system_override`, and `inline_media` query params) returning the same resolved shape without loading the model |
 | `GET /v1/presets/snapshots` | List managed disk prefix snapshots cached for presets (reads safetensors headers only) |
 | `POST/DELETE /v1/presets/{id}/snapshot` | Warm and save a preset's text system-prompt prefix snapshot on the loaded MLX model (409 if not loaded), or delete its managed snapshot(s) |
 | `POST /v1/presets/{id}/snapshot/load` | Preload an existing managed prefix snapshot for `(preset_id, model_id)` into the currently loaded MLX model's prefix cache (409 if not loaded) |
 
-A preset is a named base, lens, sampler profile, bundle, or reference-based
+A preset is a named base, add-on, media pack, sampler profile, bundle, or reference-based
 recipe combining `system_prompt`, optional `system_media` (portable base64 in
-JSON/ZIP preset export/import), sampler `params`, and sync/composition metadata:
+JSON/ZIP preset export/import), sampler `params`, optional `tags`, and sync/composition metadata:
 
 - **`external_key`** (`str | null`, unique when non-null): stable external id
   for rename-safe lookups (`GET /v1/presets/{id_or_key}`) and batch sync.
@@ -179,10 +180,17 @@ JSON/ZIP preset export/import), sampler `params`, and sync/composition metadata:
   left-to-right by `/v1/presets/resolve` (fail-loud `404` naming missing ref
   and parent recipe, `400` on cycles or nesting depth `> 4`, max `64` expanded
   presets).
-- **`kind`** (`"base" | "lens" | "sampler" | "bundle" | "recipe"`, read-only,
-  `2.0.433+`): server-derived semantic role from stored fields (`composition`
-  -> `recipe`; `prepend`/`append` content -> `lens`; params only -> `sampler`;
-  `replace` content + params -> `bundle`; `replace` content only -> `base`).
+- **`tags`** (`list[str]`, normalized lowercase unique, max 32, `2.0.448+`):
+  declared metadata tags unioned into `resolved_tags` on `/v1/presets/resolve`
+  (filterable via `?tag=`).
+- **`kind`** (`"base" | "addon" | "media" | "sampler" | "bundle" | "recipe"`,
+  read-only; `"media"` added `2.0.448`, `"lens"` renamed to `"addon"` in
+  `2.0.456`): server-derived semantic role from stored fields (`composition`
+  -> `recipe`; `prepend`/`append` text -> `addon`; `system_media` only ->
+  `media`; params only -> `sampler`; `replace` content + params -> `bundle`;
+  `replace` content only -> `base`).
+- **`channels`** (`list[str]`, read-only, `2.0.448+`): orthogonal channels
+  populated on the row among `"text"`, `"media"`, `"params"`, `"tags"`.
 - **`namespace`** (`str | null`, read-only, `2.0.433+`, `/` delimiter added in
   `2.0.437+`): client/app namespace derived from the `external_key` prefix
   before the earliest `:` or `/` (`null` for personal presets).
