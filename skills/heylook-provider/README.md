@@ -1,6 +1,6 @@
 # heylook-provider
 
-*Last updated: 2026-12-15*
+*Last updated: 2026-12-16*
 
 Integration knowledge and runtime capability discovery for [heylook](https://github.com/fblissjr/heylookitsanllm) (`heylookitsanllm`), a local multimodal LLM, embedding, and audio server on Apple Silicon serving MLX, gguf, and Apple Neural Engine (`coreai-ane`) models. Built for **Google Antigravity** (`agy` CLI v1.4.0+ and Antigravity App v2.24.0+), **Gemini CLI**, **Gemini Spark** (`Customize > Skills`), and **Claude Code** when applications add `heylook` as an inference provider — not for working inside the server codebase.
 
@@ -165,9 +165,7 @@ Beyond the skill body: reference files (full wire reference, per-family model
 guidance for Gemma 4 MoE/Dense, Qwen4 MoE, Muse-Glimmer, looped transformers,
 Qwen3-TTS, and CoreAI ANE, every heylook
 route grouped by who calls it, with the SQLite-backed conversation store's
-differences from `/v1/messages` and the v4 Anatomy applet endpoints, native audio STT/TTS/voices reference, every
-version boundary for servers older than the verified one, porting off the
-removed OpenAI route, Gemini migration, and client code run against a live
+differences from `/v1/messages` and the v4 Anatomy applet endpoints, native audio STT/TTS/voices reference, Gemini migration, and client code run against a live
 server: streaming, a cancellable non-streaming call, the conversation store,
 preset expansion, thinking controls, native audio, and `POST /v1/embeddings`)
 and a stdlib `probe.py` that prints a capability matrix from a live server,

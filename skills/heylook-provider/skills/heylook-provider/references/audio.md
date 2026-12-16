@@ -7,7 +7,7 @@ Native speech-to-text (`/v1/audio/transcriptions`), streaming text-to-speech
 the LLM generation gate.
 
 Shapes are in the running server's `/openapi.json`; heylook's own contract is
-`docs/frontend_v3_spec.md` §4 and `docs/api_integration.md` §11 in the heylook
+`docs/api_contract.md` and `docs/api_integration.md` §11 in the heylook
 repo.
 
 ## Finding an audio model

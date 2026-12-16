@@ -4,7 +4,7 @@
 one pooled vector per input item, served by embedding models across three
 runtimes (`mlx`, `gguf`, or isolated non-evicting `coreai-ane` Apple Neural
 Engine bundles) with one request schema. Shapes are in the running server's
-`/openapi.json`; heylook's own contract is `docs/frontend_v3_spec.md` §4
+`/openapi.json`; heylook's own contract is `docs/api_contract.md`
 ("Embeddings") and `docs/api_integration.md` §10 in the heylook repo.
 
 ## Finding an embedding model

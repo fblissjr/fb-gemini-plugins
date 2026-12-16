@@ -37,6 +37,7 @@ schema to confirm a bound.
   // thinking
   "thinking":                true,  // or {"type": "enabled"|"disabled", "budget_tokens": N} (0 = explicit uncap sentinel)
   "reasoning_effort":        "<a word from engine.thinking.depth.values>",
+  "thinking_loop_guard":     "standard", // "off" | "standard" | "strict" (MLX models with "thinking_loop_guard" capability)
 
   // function tools (Anthropic's shape, gated on "tools" capability)
   "tools":                   [{ "name": "get_weather", "description": "...", "input_schema": { "type": "object", "properties": {} } }],
@@ -103,10 +104,13 @@ GGUF. For positive budgets on MLX
 the budget, `GracefulThinkingBudgetCriteria` closes cleanly on the next natural
 line/paragraph break or sentence boundary (guarding decimals, numbered lists,
 ellipses, inline backticks, abbreviations, and dotted code receivers) and falls
-back to a hard close once the count passes `budget_tokens` (as in `mlx-vlm`'s
-`ThinkingBudgetCriteria`, the crossing token is still emitted, so a hard close
-follows `budget_tokens + 1` thinking tokens) while keeping MTP
-drafting active; budgets `< 32` and live `reasoning-end` remain immediate. Gate on
+back to a hard close once the count passes `budget_tokens` (the crossing token
+is still emitted, so a hard close follows `budget_tokens + 1` thinking tokens)
+while keeping MTP drafting active; budgets `< 32` and live `reasoning-end`
+remain immediate. MLX models advertising `"thinking_loop_guard"` also accept
+`thinking_loop_guard` (`"off" | "standard" | "strict"`) to detect and break
+degenerate thinking-block repetition loops cleanly (reporting the break offset
+in `performance.decoding.thinking_loop_broken_at`). Gate on
 that capability: its absence is not refused, the budget just is not
 guaranteed to cap (thinking off, a template with no thinking format, a gguf
 model where llama-server cannot find the template's thinking end tag). The
@@ -160,7 +164,7 @@ answers 400):
 - `tools`: list of `{name, description?, input_schema}` (JSON Schema object).
 - `tool_choice`: `{"type": "auto" | "any" | "none"}` or
   `{"type": "tool", "name": "..."}` (optional `disable_parallel_tool_use`).
-- Assistant responses emit `{"type": "tool_use", "id": "toolu_...", "name": "...", "input": {...}}` blocks (streamed via `content_block_start` + `input_json_delta`) with `stop_reason: "tool_use"`.
+- Assistant responses emit `{"type": "tool_use", "id": "toolu_...", "name": "...", "input": {...}}` blocks (streamed via `content_block_start` + `input_json_delta`) with `stop_reason: "tool_use"`. On MLX (`2.0.475+`), literal special tokens inside user text are protected from premature tokenization and unclosed-`<think>` tool-call outputs are recovered cleanly.
 - Return tool outputs in the next user message as `{"type": "tool_result", "tool_use_id": "toolu_...", "content": "..."}` blocks. Built-in Anthropic server tools (web search, bash, computer use) are not implemented.
 
 ### Continuation
@@ -322,9 +326,9 @@ without leaking markers into templates that do not support them.
 ## Multi-turn history, prompt caching, and `POST /v1/cache/warm`
 
 Both engines reuse KV prefixes automatically (MLX via `b1_runner`'s zero-copy
-CoW `PrefixCacheStore` + per-image/video `VisionFeatureCache`, or
-`BatchGenerator` APC; gguf via `llama-server` slot prefixes, `-cram` host-RAM
-prompt cache, and `--ctx-checkpoints`). Bounded post-activity MLX
+CoW `PrefixCacheStore` + per-image/video `VisionFeatureCache`; gguf via
+`llama-server` slot prefixes, `-cram` host-RAM prompt cache, and
+`--ctx-checkpoints`). Bounded post-activity MLX
 `MetalKeepAlive` (`engine.settings.metal_keep_alive`, default `120` s via
 `HEYLOOK_MLX_METAL_KEEP_ALIVE_S`, `0` disables) prevents Apple Silicon idle
 Metal residency/clock drops across multi-second conversational pauses. Client
@@ -349,9 +353,9 @@ structuring governs cache hit rates:
   or video burst restores the prior text + pinned system/earlier-turn prefix
   and skips the vision tower on already-cached media (`vision_cached_images` /
   `vision_total_images` in `performance.cache`), while pure-text follow-ups
-  after a cached media prefix skip `get_input_embeddings` completely. On
-  non-`b1_runner` fallback paths (or unsupported media layouts), MLX falls back
-  to the whole-request media hash (`cause: "new_image_set"`).
+  after a cached media prefix skip `get_input_embeddings` completely. Models
+  whose custom cache topology cannot be snapshotted run `b1_runner` in
+  `reuse_mode: "uncached"` (no prefix snapshots).
 - **Explicit prefill warming (`POST /v1/cache/warm`, `v2.0.347+`)**: prefills a
   prefix off the critical path without generating tokens. Request fields:
   `model`, optional `system` (string or blocks), `messages` (may be `[]` with
@@ -516,8 +520,8 @@ not apply is `null` in both modes.
 | `thinking_duration_ms`, `content_duration_ms` | Time from the first emitted segment of each kind to its end, in both modes. `0` is a real value: under one millisecond, as when a short answer is released in one piece |
 | `peak_memory_gb` | MLX only: generation on gguf runs in a subprocess that does not report it |
 | `cache` | `{prompt_tokens, cached_tokens, processed_tokens, outcome, cause, reason, vision_cached_images, vision_total_images}`; `outcome` is `reused`, `miss` or `ineligible`; `vision_cached_images` / `vision_total_images` report per-image/video ViT hits on `b1_runner`; see Multi-turn history and prompt caching for `cause` values |
-| `speculative` | When a drafter ran: `{drafted, accepted, emitted, acceptance_rate, draft_share}`; the two rates are different quantities. MLX drafts too (a sibling drafter folder, nested `<model>/mtp/`, quantized `*-MTP-<quant>` folder since `v2.0.269`, built-in MTP head, or opt-in `DFlash` / causal sliding-window `DFlash2` on `b1_runner` since `v2.0.421`): MLX `b1_runner` (`kind == "mtp"` and `kind == "dflash"`) reports `drafted`, `accepted`, `emitted`, `acceptance_rate`, and `draft_share` (matching gguf), while the fallback `BatchGenerator` path leaves `drafted` and `acceptance_rate` `null`. On MLX `b1_runner`, both `kind == "mtp"` and `kind == "dflash"` persist stateful drafter KV in `PrefixCacheStore` / `/v1/cache/warm` and support `presence_penalty`, `repetition_penalty`, `thinking.budget_tokens`, and non-greedy sampling via Sun et al. lossless block verification (`v2.0.421+`; `Qwen4-35B-A3B` keeps fused-MoE MTP as default while supporting `DFlash2` opt-in). Logit bias, `layer_contrast`/`loop_contrast`, and prompts exceeding `draft_max_context` (`v2.0.246`) run undrafted and carry no `performance.speculative` |
-| `decoding` | When decoding modifiers or draft blockers applied (`v2.0.340+`): `{layer_contrast, layer_contrast_ref_layer, loop_contrast, draft_blocked}` (`draft_blocked`: `"layer_contrast" | "loop_contrast" | "logits_processor" | "max_context"`) |
+| `speculative` | When a drafter ran: `{drafted, accepted, emitted, acceptance_rate, draft_share}`; the two rates are different quantities. MLX drafts too (a sibling drafter folder, nested `<model>/mtp/`, quantized `*-MTP-<quant>` folder since `v2.0.269`, built-in MTP head, or opt-in `DFlash` / causal sliding-window `DFlash2` on `b1_runner` since `v2.0.421`): MLX `b1_runner` (`kind == "mtp"` and `kind == "dflash"`) reports `drafted`, `accepted`, `emitted`, `acceptance_rate`, and `draft_share` (matching gguf). Unsupported drafter architectures fail closed at load rather than falling back silently. On MLX `b1_runner`, both `kind == "mtp"` and `kind == "dflash"` persist stateful drafter KV in `PrefixCacheStore` / `/v1/cache/warm` and support `presence_penalty`, `repetition_penalty`, `thinking.budget_tokens`, and non-greedy sampling via Sun et al. lossless block verification (`v2.0.421+`; `Qwen4-35B-A3B` keeps fused-MoE MTP as default while supporting `DFlash2` opt-in). Logit bias, `layer_contrast`/`loop_contrast`, and prompts exceeding `draft_max_context` (`v2.0.246`) run undrafted and carry no `performance.speculative` |
+| `decoding` | When decoding modifiers, loop guard, or draft blockers applied (`v2.0.340+`): `{layer_contrast, layer_contrast_ref_layer, loop_contrast, draft_blocked, thinking_loop_guard, thinking_loop_broken_at}` (`draft_blocked`: `"layer_contrast" | "loop_contrast" | "logits_processor" | "max_context"`; `thinking_loop_guard`: `"off" | "standard" | "strict"`; `thinking_loop_broken_at`: token index when the guard broke a thinking loop, else absent/`null`) |
 | `sampling` | Effective sampling receipt (`v2.0.458+`): `{values, sources, dropped?}` produced by the shared cascade on both MLX and gguf. `values` holds the decode settings actually used; `sources` maps each key to its winning cascade layer (`"default" | "vendor" | "model" | "request"`); optional `dropped` (`[{key, source, reason}]`) lists non-fatal cascade skips of stored defaults with short enum `reason` (`"thinking_disabled" | "unsupported_depth" | "unsupported_capability"`, `v2.0.459+`; explicit invalid request controls still return HTTP 400) |
 
 Time to first token is not returned in either mode. On a stream, time the
@@ -533,7 +537,7 @@ Aggregates are at `GET /v1/performance/profile/{1h|6h|24h|7d}`.
 | 401 | Server-wide access gate is enabled and `x-api-key` / `Authorization: Bearer` / `heylook_session` cookie is missing or wrong (`{"error":{"code":"auth_required"}}`, plus `WWW-Authenticate: Bearer`), or `X-Heylook-Admin-Token` is missing on an admin route | `detail` + `error.code = "auth_required"` (HTML login page when `Accept: text/html` on non-`/v1/` and non-`/api/` GET/HEAD) |
 | 403 | Host check (`Host` header is not an IP, `localhost`, one of the machine's own names, or an `allowed_hosts` entry in `heylook.toml`), **or** state-changing `Origin` / `Sec-Fetch-Site` check (`POST`/`PUT`/`PATCH`/`DELETE` or WebSocket with `Sec-Fetch-Site` in `cross-site`/`same-site` or `Origin` not matching `Host` / recognized `X-Forwarded-Host`) | `detail` names `allowed_hosts` fix, or `{"error":{"code":"csrf_rejected"}}` |
 | 409 | Conflict or unloaded model: a conversation-store write while that conversation is generating, a preset `name` or `external_key` collision on create/update/`POST /v1/presets/sync`, or `/image-plan`/`/prompt`/`/snapshot` asked of an unloaded model | `{"error":{"code":"generation_in_progress"}}` for conversation writes (restore the user's text and retry after the run ends), or `detail` naming the collision / unloaded model |
-| 422 | Body failed validation: a refused/retired field (`logprobs`, `top_logprobs`, `preset`, `preset_id`, `sampler`, `vision_tokens`, `steering`, `show_special_tokens: true`, misspellings), an out-of-range value (e.g. `seed` outside `0..4294967294`), a media block with no payload | FastAPI validation detail |
+| 422 | Body failed validation: a refused/retired field (`logprobs`, `top_logprobs`, `preset`, `preset_id`, `sampler`, `vision_tokens`, `steering`, `response_format`, `show_special_tokens: true`, misspellings), an out-of-range value (e.g. `seed` outside `0..4294967294`), a media block with no payload | FastAPI validation detail |
 | 500 | Model exists but failed to load, or a gguf decode failed | message in `detail`; a gguf load failure quotes llama-server's own error after `llama-server said:`. Show it, never string-match it |
 | 503 | Backpressure (`{"error":{"code":"model_overloaded"}}` with `Retry-After` and `X-RateLimit-*`; `error.message` names the blocking models — show it and retry with backoff), active generation worker stall on `GET`/`HEAD /health` (`{"status": "stalled"}` past `HEYLOOK_WORKER_STALL_SECONDS`, default `300s`, `2.0.422+`), **or** misconfigured key file (`{"error":{"code":"auth_misconfigured"}}`, no `Retry-After` — key file has group/other permissions or is empty; fail fast, do not retry) | `error.code` (or `/health` `status: "stalled"`) distinguishes queue backpressure, worker stall, and key misconfiguration |
 
@@ -716,7 +720,7 @@ author's description. Gate on the former. Chat capabilities are `chat`,
 `vision`, `system_media`, `video` (MLX video-capable checkpoints only), `audio`
 (gguf only), `tools`, `thinking` (a switch detected in the template in force),
 `reasoning_effort` (a detected depth control), `thinking_budget`,
-`loop_contrast`, and `layer_contrast`.
+`thinking_loop_guard`, `loop_contrast`, and `layer_contrast`.
 An embedding model's row lists `embedding` plus its input modalities (`text`,
 `image`, `audio`, `video`) and no `chat`; its `engine.embedding` is the object
 `embeddings.md` describes (with `engine.runtime.value == "coreai-ane"` and
@@ -755,13 +759,12 @@ What a client gates on:
 - `engine.decoding`: `mode.value` (`autoregressive` | `diffusion`),
   `request_fields.value` (the request fields this engine path reads; null means
   every sampler field — hide a control whose field is not listed), and for
-  loaded autoregressive MLX models `runner.value` (`"b1_runner"` for heylook's
-  thin `B=1` runner, or `"batch_generator"` with the fallback blocker reason in
-  `source`), plus optional `prefix_snapshot`. Distributed MLX pipeline configs also populate `engine.decoding.pipeline`.
+  loaded autoregressive MLX models `runner.value` (`"b1_runner"`, the sole MLX
+  AR runner), plus optional `prefix_snapshot`. Distributed MLX pipeline configs also populate `engine.decoding.pipeline`.
 - `engine.cache`: prompt-cache profile as Facts. On MLX: `reuse_mode`
-  (`"cow_prefix"` / `"cow_prefix_recurrent"` when `b1_runner` is active;
-  `"checkpoints"` / `"blocks"` on `BatchGenerator` fallback), `image_reuse`
-  (`true` on `b1_runner` and checkpoint fallback), `checkpoint_interval`,
+  (`"cow_prefix"`, `"cow_prefix_recurrent"`, or `"uncached"` when a custom cache
+  topology cannot be snapshotted), `image_reuse` (`true` on cached `b1_runner`
+  models), `checkpoint_interval`,
   `checkpoint_captures`, `checkpoint_entries` (`32`), `memory_budget_bytes`
   (`APC_MEMORY_SHARE` of the Metal working set, overridable by server env
   `APC_MEMORY_MAX_GB`), and `disk` (`false`). On gguf: `reuse_class`

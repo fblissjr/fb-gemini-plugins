@@ -24,7 +24,7 @@ second backend.
 | `generationConfig.responseMimeType` + `responseSchema` | **`response_format` is removed (`422`)** — we do not use grammar-constrained decoding; specify the format in `system` (or a text `addon` preset) or use `tools`, and validate client-side |
 | `generationConfig.thinkingConfig` | `thinking` (bool, or `{"type", "budget_tokens"}` on models with `thinking_budget`) plus `reasoning_effort` in the model's own vocabulary |
 | `candidates[].content.parts[].text` | a `text` output block |
-| `candidates[].finishReason` | `stop_reason` (`end_turn` / `max_tokens` / `stop_sequence`) |
+| `candidates[].finishReason` | `stop_reason` (`end_turn` / `max_tokens` / `stop_sequence` / `tool_use`) |
 | `usageMetadata.promptTokenCount` | `usage.input_tokens + usage.cache_read_input_tokens` (`input_tokens` alone is only what this request processed) |
 | `usageMetadata.cachedContentTokenCount` | `usage.cache_read_input_tokens` |
 | `usageMetadata.candidatesTokenCount` | `usage.output_tokens` |
@@ -92,8 +92,8 @@ before variable queries in `user_only` prompts, replay prior assistant
 `thinking` blocks in `messages`, and optionally pre-warm prefixes off the
 critical path with `POST /v1/cache/warm` (`messages: []` or
 `open_final_user_turn: true`). Adding or swapping a later user image/video
-reuses earlier prefixes and cached ViT features on `b1_runner` (non-`b1_runner`
-fallbacks still invalidate on `new_image_set`).
+reuses earlier prefixes and cached ViT features on `b1_runner` (models with
+uncacheable custom cache topologies report `reuse_mode: "uncached"`).
 
 ## Provider-abstraction seams this implies
 

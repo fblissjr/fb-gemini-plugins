@@ -16,7 +16,7 @@ and EXIF orientation, and `test_recipes.py` runs `build_preset_sync_body`,
 and URL-encoding assertions.
 The live-HTTP Python blocks and the TypeScript streaming client match the wire
 contract at the version in SKILL.md's frontmatter (schema-checked against
-`2.0.425`). The `sharp` recipe was not executed; its settings are
+`2.0.477`). The `sharp` recipe was not executed; its settings are
 transcribed from heylook's own frontend.
 
 That test extraction split is not bookkeeping. The Pillow recipe once shipped
@@ -566,6 +566,11 @@ def apply_preset_to_request(preset: dict, model_row: dict, request: dict) -> dic
                                or effort in (depth.get("values") or [])
                                or effort in (depth.get("aliases") or {})):
         body["reasoning_effort"] = effort
+
+    # MLX-only thinking loop guard: drop on GGUF / non-capable models or when thinking is off.
+    loop_guard = params.pop("thinking_loop_guard", None)
+    if loop_guard is not None and "thinking_loop_guard" in caps and switch is not False:
+        body["thinking_loop_guard"] = loop_guard
 
     body.update(params)          # every other key carries over unchanged
     return {**body, **request}   # the caller's own fields win

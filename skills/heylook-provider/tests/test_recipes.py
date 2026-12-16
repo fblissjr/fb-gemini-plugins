@@ -127,6 +127,36 @@ class TestPresetExpansion:
         assert "enable_thinking" not in out
         assert "thinking_budget_tokens" not in out
 
+    def test_filters_thinking_loop_guard_by_capability_and_switch(self):
+        apply_preset = _preset_ns()["apply_preset_to_request"]
+        mlx_row = {"capabilities": ["chat", "thinking", "thinking_loop_guard"]}
+        gguf_row = {"capabilities": ["chat", "thinking"]}
+
+        # Forwarded on capable MLX model when thinking is enabled or default.
+        out_mlx = apply_preset(
+            {"params": {"thinking_loop_guard": "strict", "temperature": 0.7}},
+            mlx_row,
+            {"model": "m1", "messages": []},
+        )
+        assert out_mlx["thinking_loop_guard"] == "strict"
+
+        # Dropped on GGUF (lacks thinking_loop_guard capability).
+        out_gguf = apply_preset(
+            {"params": {"thinking_loop_guard": "strict", "temperature": 0.7}},
+            gguf_row,
+            {"model": "g1", "messages": []},
+        )
+        assert "thinking_loop_guard" not in out_gguf
+
+        # Dropped when enable_thinking is explicitly False.
+        out_off = apply_preset(
+            {"params": {"enable_thinking": False, "thinking_loop_guard": "standard"}},
+            mlx_row,
+            {"model": "m1", "messages": []},
+        )
+        assert out_off["thinking"] is False
+        assert "thinking_loop_guard" not in out_off
+
     def test_drops_thinking_keys_when_model_lacks_capabilities(self):
         apply_preset = _preset_ns()["apply_preset_to_request"]
         out = apply_preset(

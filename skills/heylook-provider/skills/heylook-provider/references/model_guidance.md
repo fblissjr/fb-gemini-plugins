@@ -28,7 +28,7 @@ specific model families served by heylook.
 |---|---|---|---|
 | `temperature`, `top_p`, `top_k`, `min_p`, `seed` | **Active** | Preserved | Lossless **Sun et al. block verification** (`2.0.421+`); stateless per-request `mx.random.key` (`2.0.422+`) |
 | `presence_penalty`, `repetition_penalty` | **Active** (`mtp` & `dflash`) | Preserved | MLX counts generated tokens only; GGUF includes prompt tail |
-| `thinking.budget_tokens` & live `reasoning-end` | **Active** (`mtp` & `dflash`) | Preserved | Forces clean thought close and transitions directly to reply; `/v1/cache/warm` persists drafter KV |
+| `thinking.budget_tokens`, `thinking_loop_guard`, & live `reasoning-end` | **Active** (`mtp` & `dflash`) | Preserved | Forces clean thought close (or breaks degenerate thinking loops via `thinking_loop_guard: "standard" | "strict"`) and transitions directly to reply; `/v1/cache/warm` persists drafter KV |
 | `layer_contrast` (DoLa) / `loop_contrast` | Disabled for turn | Preserved | `layer_contrast` passes through `<think>` (`0.0`) until reply |
 | Prompts exceeding `draft_max_context` | Disabled for turn | Preserved | Reported in `performance.decoding.draft_blocked` |
 
@@ -102,9 +102,8 @@ specific model families served by heylook.
     nested `<model>/mtp/` QAT assistant), the QAT 4-bit build cuts memory and
     speeds up both prefill and decode without double-quant degradation. Avoid
     deploying a checkpoint re-quantized from 8-bit down to 4-bit.
-  - On `2.0.386`–`2.0.388+`, Gemma 4 runs exact sparse top-K Leviathan MTP
-    verification, zero-extra-RAM load-time Q/K(/V) fusion, and a fused `T=1`
-    Metal `Experts` kernel on undrafted turns (such as `layer_contrast`).
+  - On `2.0.386+`, Gemma 4 runs exact sparse top-K Leviathan MTP
+    verification and zero-extra-RAM load-time Q/K(/V) fusion.
 
 ---
 
@@ -141,10 +140,12 @@ specific model families served by heylook.
     `b1_runner` with `PrefixCacheStore` persistence and penalties while
     fused-MoE MTP remains default.
   - Hardened Qwen4 thinking parsers (`allow_open` / `strip_leading_open` prevent
-    spurious mid-reply thought reopens when thinking is off or continuing) and
-    streaming line-anchored XML `<tool_call>` parsing handle Qwen4 tool loops
-    cleanly; load-time PLE n-gram hash-seed verification (`2.0.422+`) fails
-    loudly on misconfigured repacks.
+    spurious mid-reply thought reopens when thinking is off or continuing),
+    streaming line-anchored XML `<tool_call>` parsing (with unclosed-`<think>`
+    tool-call recovery on `2.0.475+`), and optional `thinking_loop_guard`
+    (`"standard" | "strict"`) handle Qwen4 tool and reasoning loops cleanly;
+    load-time PLE n-gram hash-seed verification (`2.0.422+`) fails loudly on
+    misconfigured repacks.
 - **Vision & video caching:**
   - Snap crops/frames to `engine.vision.patch_align_px` (`32`) and pad
     zero-MP4 `type: "video"` `frames` bursts to multiples of

@@ -3,8 +3,8 @@
 All `/v1` operations (plus `/health` and `/login`), grouped by who calls them.
 An inference integration needs only the first group; the rest is here so a
 client knows what exists. Request and response shapes are in the running
-server's `/openapi.json`; heylook's own behaviour spec for each group is
-`docs/frontend_v3_spec.md` §4 in the heylook repo. When the server-wide access
+server's `/openapi.json`; heylook's own contract for each group is
+`docs/api_contract.md` in the heylook repo. When the server-wide access
 gate is enabled (`HEYLOOK_API_KEY` or mode-`0600` `<HOME>/.heylook/api_key`),
 every route except `/health` and `/login` assets requires `x-api-key`,
 `Authorization: Bearer`, or a `/login` session cookie (`wire_reference.md`,
@@ -46,7 +46,7 @@ boundaries (`docs/api_integration.md` §12):
 | `POST /v1/messages` | The inference wire, incl. `system` image blocks and user-turn `video` blocks (`wire_reference.md`) |
 | `POST /v1/cache/warm` | Prefill-only prefix warm (`messages: []` system-only or `open_final_user_turn: true` trailing media warm; cancellable via `DELETE /v1/requests/{id}`) |
 | `GET /v1/models` | Served models, capabilities, the `engine` object (incl. `vision`, `embedding`, `audio`) |
-| `GET /v1/capabilities` | Server version, optimizations, Metal info, endpoint feature flags (`messages.supports_system_media`/`supports_video`, `cache_warm`, `embeddings.supports_coreai_ane`, `audio_*`) |
+| `GET /v1/capabilities` | Server version, features, Metal info, endpoint feature flags (`messages.supports_system_media`/`supports_video`, `cache_warm`, `embeddings.supports_coreai_ane`, `audio_*`) |
 | `POST /v1/models/{id}/load[?warm=true&warm_vision=true]` | Pay a model load up front (chat, GPU embedding, and non-evicting audio / `coreai-ane` embedding models) |
 | `POST /v1/models/{id}/image-plan` | Tokens, resize target, and optional `max_tokens` patch-aligned `recommended` dimensions; resident models only (409 otherwise) |
 | `DELETE /v1/requests/{request_id}` | Cancel by `X-Request-ID` across `/v1/messages`, `/v1/cache/warm`, `/v1/embeddings` (incl. `coreai-ane`), and `/v1/audio/*` |
@@ -91,12 +91,12 @@ chat page uses it.
   The keys are exactly `temperature`, `top_p`, `top_k`, `min_p`, `max_tokens`,
   `repetition_penalty`, `repetition_context_size`, `presence_penalty`,
   `loop_contrast`, `layer_contrast`, `enable_thinking`,
-  `reasoning_effort`, `seed` and `thinking_budget_tokens`, plus `model` in
+  `reasoning_effort`, `thinking_loop_guard`, `seed` and `thinking_budget_tokens`, plus `model` in
   `overrides`. Anything else is **dropped silently**, so `{"thinking": false}`
   in `overrides` leaves thinking at the model's default. So is a key the model
   lacks the capability for (`enable_thinking` needs `thinking`,
   `reasoning_effort` needs `reasoning_effort`, `thinking_budget_tokens` needs
-  `thinking_budget`).
+  `thinking_budget`, `thinking_loop_guard` needs `thinking_loop_guard`).
 - **One extra event, always last.** The stream is the `/v1/messages` grammar
   plus `event: heylook_saved`, carrying `end_reason`
   (`complete`, `aborted` or `error`), the stored rows this run wrote in
@@ -160,8 +160,8 @@ chat page uses it.
 | `POST /v1/presets/resolve` | Chain one or more presets (`presets: [id \| external_key \| exact name]`) left-to-right, optionally fitted to `model` (`model` optional on `2.0.448+`), with optional caller `system`, `system_override`, `params`, and `inline_media` (`true` default; `false` keeps compact blob URL refs), recursively expanding recipe `composition` stacks (`404` missing ref, `400` cycle/depth > 4, max 64 expanded) and returning `{model, messages_payload, resolved_system_prompt, resolved_system_media, system_media_placement, resolved_params, resolved_presets, resolved_tags, system_segments, param_sources, shadowed, dropped}` without loading an unloaded model |
 | `GET /v1/presets/{id_or_key}/resolve[?model=<id>]` | Convenience single-preset resolver (`id` first, fallback `external_key`; optional `model`, `system`, `system_override`, and `inline_media` query params) returning the same resolved shape without loading the model |
 | `GET /v1/presets/snapshots` | List managed disk prefix snapshots cached for presets (reads safetensors headers only) |
-| `POST/DELETE /v1/presets/{id}/snapshot` | Warm and save a preset's text system-prompt prefix snapshot on the loaded MLX model (409 if not loaded), or delete its managed snapshot(s) |
-| `POST /v1/presets/{id}/snapshot/load` | Preload an existing managed prefix snapshot for `(preset_id, model_id)` into the currently loaded MLX model's prefix cache (409 if not loaded) |
+| `POST/DELETE /v1/presets/{id}/snapshot` | Warm and save a preset's text system-prompt prefix snapshot on the loaded MLX model (409 if not loaded or snapshot identity mismatches), or delete its managed snapshot(s) |
+| `POST /v1/presets/{id}/snapshot/load` | Preload an existing managed prefix snapshot for `(preset_id, model_id)` into the currently loaded MLX model's prefix cache (409 if not loaded or model/template/weight identity mismatches — fails closed) |
 
 A preset is a named base, add-on, media pack, sampler profile, bundle, or reference-based
 recipe combining `system_prompt`, optional `system_media` (portable base64 in
@@ -265,7 +265,7 @@ presets sync` (`2.0.343+`; `--bundled` in `2.0.357+`; `system_media` +
 | `GET/PUT /v1/admin/models/scan-config` | The folders models are discovered from |
 | `POST /v1/admin/models/{id}/fit` | Whether it fits memory, with optional candidate edits |
 | `GET /v1/admin/models/{id}/status` | Loaded state, memory, context use, requests active and queued |
-| `POST /v1/admin/models/{id}/prefix-snapshot` | Export the most recently cached prefix from a loaded MLX model to a `heylook_prefix_snapshot_v1` `.safetensors` file (409 if not loaded) |
+| `POST /v1/admin/models/{id}/prefix-snapshot` | Export the most recently cached prefix from a loaded MLX model to a `heylook_prefix_snapshot_v1` `.safetensors` file (409 if not loaded; loads fail closed with 409 on model/template/weight identity mismatch) |
 | `POST /v1/admin/models/{id}/unload` | Unload (409 while it is generating) |
 | `POST /v1/admin/models/{id}/reload[?warm=true]` | Unload then load (and optionally warm) as one operation; optional JSON body `{ctx_size, flash_attn}` |
 | `GET/PUT/DELETE /v1/admin/models/{id}/chat-template` | Read, override (`chat_template.heylook.jinja`) or reset the chat template in force; gguf reads also report `engine_gaps` (static scan for Python methods `llama-server` lacks) |
