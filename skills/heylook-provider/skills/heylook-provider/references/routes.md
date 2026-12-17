@@ -275,19 +275,22 @@ presets sync` (`2.0.343+`; `--bundled` in `2.0.357+`; `system_media` +
 | `POST /v1/admin/reload` | Re-read config and clear loaded models without a restart |
 
 Admin config writes answer **409** when the server runs with
-`HEYLOOK_READONLY_MODEL_CONFIG`, and **422** if a PATCH names a `file_only`
-field (`server_binary`, `extra_args`, `chat_template_path`, `rpc`,
-`pipeline_peers`), which can only be edited in `model.heylook.toml`. Both MLX
-and GGUF model configs accept per-model `thinking_budget_tokens` (`>= 1`) and
-`repetition_context_size` (`>= 1`) defaults (per-request effect, no reload
-required); `seed` and `system_prompt` are forbidden on model configs.
+`HEYLOOK_READONLY_MODEL_CONFIG`, and **422** if a POST/PATCH names a
+`file_only` field (`server_binary`, `extra_args`, `chat_template_path`, `rpc`,
+`pipeline_peers`, `host`, `port` — editable in `heylook.toml` only) or a
+filesystem path in `MLXModelConfig.chat_template_source` (HTTP accepts only
+the keywords `auto`, `jinja`, `tokenizer_config`, `chat_template_json`; TOML
+paths remain valid). Both MLX and GGUF model configs accept per-model
+`thinking_budget_tokens` (`>= 1`) and `repetition_context_size` (`>= 1`)
+defaults (per-request effect, no reload required); `seed` and `system_prompt`
+are forbidden on model configs.
 
 ## Maintenance, auth, and observability
 
 | Route | Purpose |
 |---|---|
 | `GET/HEAD /health` | Unauthenticated liveness check returning `200 {"status": "ok"}`, or HTTP `503 {"status": "stalled"}` (`2.0.422+`) if an active generation worker stalls past `HEYLOOK_WORKER_STALL_SECONDS` (`300s` default; idle never stalls; `<= 0` disables; exempt from the access gate with zero extra fields disclosed) |
-| `GET/HEAD/POST /login`, `POST /logout` | Browser session sign-in (`heylook_session` cookie; per-peer 10/60s `429` rate limit + safe same-origin `?next=`) and server-side session revocation (`include_in_schema=False`; API clients send `x-api-key` or `Authorization: Bearer` directly instead) |
+| `GET/HEAD/POST /login`, `POST /logout` | Browser session sign-in (`heylook_session` cookie; per-peer 10/60s `429` rate limit — also enforced on repeated invalid `x-api-key` / `Authorization: Bearer` attempts — + safe same-origin `?next=`) and server-side session revocation (`include_in_schema=False`; API clients send `x-api-key` or `Authorization: Bearer` directly instead) |
 | `POST /v1/cache/clear` (admin) | Clear prompt and vision caches for one model or all |
 | `POST /v1/data/clear` (admin) | Delete every conversation and message (`{conversations_deleted}`). Presets survive |
 | `GET /v1/system/metrics` | RAM, loaded models, per-model memory; unknown readings are null |

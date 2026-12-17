@@ -596,18 +596,29 @@ headless admin callers only — **heylook's bundled web UI never sends
   `tailscale serve` that rewrite `Host` to `127.0.0.1`). Non-browser HTTP
   clients (`curl`, `httpx`, SDKs) omit both headers and pass; cookie-authenticated
   state changes additionally require at least one of `Origin` or `Sec-Fetch-Site`.
-  - **No CORS, security headers, SSRF guard & login rate limiting**: the server
-  sends no CORS headers and attaches `Content-Security-Policy: frame-ancestors 'self'`,
-  `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff`, and
-  `Referrer-Policy: same-origin` to every HTTP response (plus
-  `X-Accel-Buffering: no` on SSE and streaming PCM routes; uvicorn holds idle
-  HTTP/1.1 keep-alive connections for `UVICORN_TIMEOUT_KEEP_ALIVE = 130` s).
-  `POST /login` is per-peer rate-limited (10 failures / 60 s -> `429` +
-  `Retry-After`) and preserves only safe same-origin `?next=` return paths.
-  Remote `http(s)` media URLs on `/v1/messages` refuse non-public IPs (private,
-  loopback, link-local, multicast, reserved) and embedded credentials across up
-  to 3 redirects, capped at 25 MiB (images) or 64 MiB (video). Browser clients
-  must be same-origin or call through a backend proxy.
+  - **No CORS, security headers, SSRF guard & auth rate limiting**: the server
+  sends no CORS headers and attaches a tightened app CSP (`default-src 'self';
+  script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:
+  blob:; media-src 'self' data: blob:; connect-src 'self' blob: data:;
+  object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action
+  'self'`; `/docs`, `/docs/oauth2-redirect`, and `/redoc` keep
+  `frame-ancestors 'self'`), `X-Frame-Options: SAMEORIGIN`,
+  `X-Content-Type-Options: nosniff`, and `Referrer-Policy: same-origin` to
+  every HTTP response (plus `X-Accel-Buffering: no` on SSE and streaming PCM
+  routes; uvicorn holds idle HTTP/1.1 keep-alive connections for
+  `UVICORN_TIMEOUT_KEEP_ALIVE = 130` s). Rightmost `X-Forwarded-*` /
+  `Forwarded` headers are trusted only from `[settings].trusted_proxies`
+  (defaulting to loopback + RFC1918 + CGNAT `100.64.0.0/10` + ULA `fc00::/7`
+  for scheme/host reconstruction, and loopback-only by default for rate-limit
+  keying). Repeated failures on `POST /login` or invalid `x-api-key` /
+  `Authorization: Bearer` credentials are per-peer rate-limited (10 failures /
+  60 s -> `429` + `Retry-After`); `/login` preserves only safe same-origin
+  `?next=` return paths. Remote `http(s)` image and audio URLs are SSRF-checked
+  and pre-resolved at the Python API boundary (refusing non-public IPs and
+  embedded credentials across up to 3 redirects, capped at 25 MiB images /
+  64 MiB video plus lazy pre-decode pixel budgets) before reaching
+  `llama-server` or CoreAI workers. Browser clients must be same-origin or call
+  through a backend proxy.
 
 ## Request ids and cancelling
 
