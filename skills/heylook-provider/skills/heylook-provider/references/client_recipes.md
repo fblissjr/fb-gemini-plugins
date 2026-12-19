@@ -16,7 +16,7 @@ and EXIF orientation, and `test_recipes.py` runs `build_preset_sync_body`,
 and URL-encoding assertions.
 The live-HTTP Python blocks and the TypeScript streaming client match the wire
 contract at the version in SKILL.md's frontmatter (schema-checked against
-`2.0.531`). The `sharp` recipe was not executed; its settings are
+`2.0.532`). The `sharp` recipe was not executed; its settings are
 transcribed from heylook's own frontend.
 
 That test extraction split is not bookkeeping. The Pillow recipe once shipped

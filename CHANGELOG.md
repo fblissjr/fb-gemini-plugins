@@ -4,6 +4,13 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.14] - 2026-12-19
+
+### Changed
+
+- **`heylook-provider` (`v0.30.16` -> `v0.30.17`, verified against `heylookitsanllm 2.0.532`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/wire_reference.md`](skills/heylook-provider/skills/heylook-provider/references/wire_reference.md), [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), and [`references/client_recipes.md`](skills/heylook-provider/skills/heylook-provider/references/client_recipes.md) for `heylookitsanllm 2.0.532`: unified `_CSP_APP` across every route including self-hosted `/docs` (no CSP path exemptions; `/redoc` removed), documented the narrowing effect of setting top-level `trusted_proxies`, and cited `LOGIN_RATE_LIMIT_MAX_FAILURES` / `API_KEY_RATE_LIMIT_MAX_FAILURES` instead of raw throttle numbers.
+
 ## [0.43.13] - 2026-12-19
 
 ### Changed

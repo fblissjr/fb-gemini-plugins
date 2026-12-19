@@ -608,8 +608,8 @@ headless admin callers only — **heylook's bundled web UI never sends
   script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:
   blob:; media-src 'self' data: blob:; connect-src 'self' blob: data:;
   object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action
-  'self'`; `/docs`, `/docs/oauth2-redirect`, and `/redoc` keep
-  `frame-ancestors 'self'`), `X-Frame-Options: SAMEORIGIN`,
+  'self'`, one policy across every route including self-hosted `/docs`; `/redoc`
+  was removed in `2.0.532`), `X-Frame-Options: SAMEORIGIN`,
   `X-Content-Type-Options: nosniff`, and `Referrer-Policy: same-origin` to
   every HTTP response (plus `X-Accel-Buffering: no` on SSE and streaming PCM
   routes; uvicorn holds idle HTTP/1.1 keep-alive connections for
@@ -618,13 +618,15 @@ headless admin callers only — **heylook's bundled web UI never sends
   `HEYLOOK_CLIENT_WRITE_STALL_SECONDS` — default `60.0` s — as disconnected so
   pinned worker threads release promptly). Rightmost `X-Forwarded-*` /
   `Forwarded` headers are trusted only from top-level `trusted_proxies` in
-  `heylook.toml` (NOT under `[settings]`; defaulting to loopback + RFC1918 +
-  CGNAT `100.64.0.0/10` + ULA `fc00::/7` for scheme/host reconstruction, and
-  loopback-only by default for rate-limit keying — add off-host LAN reverse
-  proxies here so all clients behind the proxy do not share one `429` bucket).
-  Repeated failures on `POST /login` (10 failures / 60 s) or invalid
-  `x-api-key` / `Authorization: Bearer` credentials (20 failures / 60 s) are
-  per-peer rate-limited (`429` + `Retry-After`); `/login` preserves only safe
+  `heylook.toml` (NOT under `[settings]`; when empty, scheme/host trust
+  loopback + RFC1918 + CGNAT `100.64.0.0/10` + ULA `fc00::/7` while rate-limit
+  keying trusts loopback only; once non-empty, ALL forwarded-header trust
+  narrows strictly to loopback + listed CIDRs, so list every reverse proxy).
+  Repeated failures on `POST /login` (`LOGIN_RATE_LIMIT_MAX_FAILURES`) and
+  invalid `x-api-key` / `Authorization: Bearer` credentials
+  (`API_KEY_RATE_LIMIT_MAX_FAILURES`; checked only on requests carrying those
+  headers, before key verification) are tracked separately per peer (`429` +
+  `Retry-After`); `/login` preserves only safe
   same-origin `?next=` return paths. Remote `http(s)` image and audio URLs are SSRF-checked
   and pre-resolved at the Python API boundary (refusing non-public IPs and
   embedded credentials across up to 3 redirects, capped at 25 MiB images /
