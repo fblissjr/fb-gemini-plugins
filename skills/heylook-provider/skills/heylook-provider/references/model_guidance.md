@@ -30,7 +30,7 @@ specific model families served by heylook.
 | `presence_penalty`, `repetition_penalty` | **Active** (`mtp` & `dflash`) | Preserved | MLX counts generated tokens only; GGUF includes prompt tail |
 | `thinking.budget_tokens`, `thinking_loop_guard`, & live `reasoning-end` | **Active** (`mtp` & `dflash`) | Preserved | Forces clean thought close (or breaks degenerate thinking loops via `thinking_loop_guard: "standard" | "strict"`) and transitions directly to reply; `/v1/cache/warm` persists drafter KV |
 | `layer_contrast` (DoLa) / `loop_contrast` | Disabled for turn | Preserved | `layer_contrast` passes through `<think>` (`0.0`) until reply |
-| Prompts exceeding `draft_max_context` | Disabled for turn | Preserved | Reported in `performance.decoding.draft_blocked` |
+| Prompts exceeding `draft_max_context` or `pipeline_parallel` | Disabled for turn | Preserved | Reported in `performance.decoding.draft_blocked` |
 
 4. **Sampler speed & penalty hygiene across all families:**
    - **Wide-vocab Metal sampling (`2.0.422+`):** MLX runs a 2-stage chunked
@@ -102,8 +102,9 @@ specific model families served by heylook.
     nested `<model>/mtp/` QAT assistant), the QAT 4-bit build cuts memory and
     speeds up both prefill and decode without double-quant degradation. Avoid
     deploying a checkpoint re-quantized from 8-bit down to 4-bit.
-  - On `2.0.386+`, Gemma 4 runs exact sparse top-K Leviathan MTP
-    verification and zero-extra-RAM load-time Q/K(/V) fusion.
+  - On `2.0.506+`, native pure-MLX Gemma 4 runs fused MoE Metal kernels,
+    exact FP32 vision pooling, span-safe chunked vision prefill, and supports
+    both `-mtp` assistant and `gemma4_dspark` drafters.
 
 ---
 
@@ -158,16 +159,33 @@ specific model families served by heylook.
 
 ---
 
-## Muse-Glimmer (`30B` GGUF vs. MLX)
+## Muse-Glimmer (`1.0` & `1.5-30B` MLX / GGUF)
 
-- **Immediate direct mode:** Uses recipient channels (`to=self` / `to=user`) and
-  defaults to `enable_thinking: false` for immediate prose without a reasoning
-  pause.
+- **Check `engine.thinking` on `/v1/models` rather than assuming defaults:**
+  `Muse-Glimmer` 1.0 uses recipient channels (`to=self` / `to=user`) and
+  defaults to `enable_thinking: false`, whereas native pure-MLX
+  `Muse-Glimmer 1.5` (`2.0.517+`) uses depth-only `reasoning_effort` (no
+  boolean switch, often defaulting to `xhigh`, flagged in
+  `engine.health_warnings`), ATEM tool calls, and bidirectional SWA `DFlash2`
+  drafting (`default_runtime_block_size = 8`). Always read `engine.thinking`
+  and `engine.vision` from `/v1/models`.
 - **MLX vs. GGUF control parity:** Gate contrastive controls on
   `capabilities` (`layer_contrast` is MLX-only and absent on
   GGUF). On GGUF (`llama-server`), remember penalties inspect the prompt tail
   (`repeat_last_n`), so keep `presence_penalty` gentler (`0.2`–`0.4`) than on
   MLX (`0.3`–`0.6`).
+
+---
+
+## Mistral 5 (`NemoChonk Nano 95B-A7B` & `Flash 422B-A24B` Native MLX)
+
+- **Native pure-MLX (`2.0.507+`):** Uses Tekken v15 `[THINK]`/`[/THINK]`
+  delimiters, `[TOOL_CALLS]...[ARGS]...` tool calls, Pixtral vision
+  (`engine.vision.patch_align_px = 28`, per-image `VisionFeatureCache` reuse),
+  hybrid recurrent GDP + sparse attention CoW prefix caching, and bundled MTP
+  drafting (`block_size = 4`). Check `engine.thinking.depth` and
+  `engine.health_warnings` (some checkpoints default to `'high'` reasoning
+  effort).
 
 ---
 

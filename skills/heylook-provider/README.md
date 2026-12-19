@@ -1,6 +1,6 @@
 # heylook-provider
 
-*Last updated: 2026-12-16*
+*Last updated: 2026-12-19*
 
 Integration knowledge and runtime capability discovery for [heylook](https://github.com/fblissjr/heylookitsanllm) (`heylookitsanllm`), a local multimodal LLM, embedding, and audio server on Apple Silicon serving MLX, gguf, and Apple Neural Engine (`coreai-ane`) models. Built for **Google Antigravity** (`agy` CLI v1.4.0+ and Antigravity App v2.24.0+), **Gemini CLI**, **Gemini Spark** (`Customize > Skills`), and **Claude Code** when applications add `heylook` as an inference provider — not for working inside the server codebase.
 
@@ -98,8 +98,9 @@ everything following from the server being **local and single-user**:
 - `/v1/messages` has **no server-side image resize**; the client downscales
   (snapping to `engine.vision.patch_align_px` when available to hit MLX's
   zero-resample fast path), and `/v1/models/{id}/image-plan` reports what a
-  size costs the model plus optional `max_tokens` patch-aligned `recommended`
-  dimensions.
+  size costs the model (exact when loaded, or static checkpoint estimates with
+  `estimated: true` when unloaded on `2.0.528+`) plus optional `max_tokens`
+  patch-aligned `recommended` dimensions.
 - `max_tokens` is **optional** — absent means the server's 4-layer sampler cascade
   decides (floor, vendor `generation_config` / GGUF header, model `model.heylook.toml`
   incl. per-model `thinking_budget_tokens` and `repetition_context_size` defaults
@@ -122,8 +123,9 @@ everything following from the server being **local and single-user**:
   prior prefixes and per-image/video ViT features (`vision_cached_images`) when
   adding or swapping images/videos on `b1_runner`, pre-warming prefixes off the
   critical path via `POST /v1/cache/warm` (`messages: []` or
-  `open_final_user_turn: true`), and relying on bounded post-activity MLX
-  `MetalKeepAlive` across multi-second conversational pauses.
+  `open_final_user_turn: true`), per-request `cache_prompt: false` bypass
+  without clearing warm entries (`2.0.498+`), and relying on bounded
+  post-activity MLX `MetalKeepAlive` across multi-second conversational pauses.
 - A busy server answers **503 with `Retry-After`**, which is a queue rather
   than a quota.
 - A cold model load happens **before the response begins**, putting nothing on
@@ -140,8 +142,10 @@ everything following from the server being **local and single-user**:
   SSE stream (`x-api-key`, `Authorization: Bearer`, or `/login` session cookie;
   only `/health` and `/login` assets are exempt, with zero source-IP
   exemptions). Independently of any key, the server sends no CORS headers,
-  attaches `Content-Security-Policy: frame-ancestors 'self'`, enforces
-  `allowed_hosts` on `Host`, and refuses state-changing requests
+  attaches a tightened app CSP (`frame-ancestors 'self'`), enforces
+  `allowed_hosts` on `Host`, trusts rightmost forwarded headers from top-level
+  `trusted_proxies` in `heylook.toml` (with per-peer `429` throttling on
+  `/login` and invalid `x-api-key`/`Bearer` attempts), and refuses state-changing requests
   (`POST`/`PUT`/`PATCH`/`DELETE`) with `403 csrf_rejected` whenever `Origin`
   mismatches `Host` (or a listed `X-Forwarded-Host` for `tailscale serve`) or
   `Sec-Fetch-Site` is `cross-site`/`same-site`. `HEYLOOK_ADMIN_TOKEN` stays an

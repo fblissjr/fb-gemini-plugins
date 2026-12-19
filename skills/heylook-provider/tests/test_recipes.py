@@ -367,7 +367,7 @@ class TestEmbeddingBatchPlanner:
             "id": "embeddinggemma-2-MLX-BF16",
             "capabilities": ["embedding", "text", "image", "audio", "video"],
             "engine": {
-                "runtime": {"value": "mlx-vlm"},
+                "runtime": {"value": "mlx"},
                 "embedding": {"modalities": ["text", "image", "audio", "video"]},
             },
         }

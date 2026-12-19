@@ -16,7 +16,7 @@ and EXIF orientation, and `test_recipes.py` runs `build_preset_sync_body`,
 and URL-encoding assertions.
 The live-HTTP Python blocks and the TypeScript streaming client match the wire
 contract at the version in SKILL.md's frontmatter (schema-checked against
-`2.0.477`). The `sharp` recipe was not executed; its settings are
+`2.0.531`). The `sharp` recipe was not executed; its settings are
 transcribed from heylook's own frontend.
 
 That test extraction split is not bookkeeping. The Pillow recipe once shipped
@@ -217,9 +217,9 @@ def pick_model(
     if not fit:
         raise LookupError(f"no served model has {sorted(need)}; have: "
                           f"{[(r['id'], r.get('capabilities')) for r in rows]}")
-    # Roster order says nothing about suitability: several rows can qualify,
-    # including image-pipeline encoders and diffusion models. Prefer one that
-    # is already resident (no load to pay); otherwise let the user choose.
+    # Roster order says nothing about suitability: several rows can qualify.
+    # Prefer one that is already resident (no load to pay); otherwise let the
+    # user choose.
     resident = httpx.get(f"{base}/v1/system/metrics", headers=hdrs, timeout=10).json().get("models") or {}
     return next((i for i in fit if i in resident), fit[0])
 
@@ -861,8 +861,10 @@ when it encoded early.
 
 ## Image cost: `/v1/models/{id}/image-plan`
 
-The server does not resize, but it will tell you what an image costs a loaded
-model and what size the engine will resize it to. heylook's own frontend uses
+The server does not resize, but it will tell you what an image costs a model
+and what size the engine will resize it to (exact from the processor/llama-server
+when resident, or static checkpoint geometry estimates with `estimated: true` when
+unloaded on `2.0.528+`, never loading weights). heylook's own frontend uses
 it this way:
 
 1. Apply the client-side cap above.
@@ -885,8 +887,10 @@ def image_plan(
     api_key: str | None = None,
 ) -> list[dict] | None:
     """Rows of {size, tokens, target, recommended?, recommended_tokens?};
-    None when the model is not resident (409: planning never loads a model)
-    -- treat that as "cost unknown"."""
+    None when the model is unloaded and lacks static patch geometry (409:
+    planning never loads a model) -- treat that as "cost unknown". Unloaded
+    models with static geometry return 200 with `estimated: true` (2.0.528+);
+    text-only models return 400."""
     body: dict = {"sizes": [list(s) for s in sizes]}
     if max_tokens is not None:
         body["max_tokens"] = max_tokens

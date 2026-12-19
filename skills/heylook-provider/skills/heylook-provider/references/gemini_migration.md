@@ -23,6 +23,7 @@ second backend.
 | `generationConfig.stopSequences` | `stop_sequences` (matched on reply text only, not thinking) |
 | `generationConfig.responseMimeType` + `responseSchema` | **`response_format` is removed (`422`)** — we do not use grammar-constrained decoding; specify the format in `system` (or a text `addon` preset) or use `tools`, and validate client-side |
 | `generationConfig.thinkingConfig` | `thinking` (bool, or `{"type", "budget_tokens"}` on models with `thinking_budget`) plus `reasoning_effort` in the model's own vocabulary |
+| *(no direct Gemini equivalent)* | `cache_prompt: false` bypasses prefix/vision cache lookup and store for one request without clearing cached entries (`2.0.498+`) |
 | `candidates[].content.parts[].text` | a `text` output block |
 | `candidates[].finishReason` | `stop_reason` (`end_turn` / `max_tokens` / `stop_sequence` / `tool_use`) |
 | `usageMetadata.promptTokenCount` | `usage.input_tokens + usage.cache_read_input_tokens` (`input_tokens` alone is only what this request processed) |
@@ -124,6 +125,7 @@ arrives at a local vision tower at full resolution and is paid for in vision
 tokens and prefill. Resize in the shared path before the provider split (and
 when `engine.vision.patch_align_px` is available, snap dimensions to the patch
 grid to hit MLX's zero-resample fast path). `/v1/models/{id}/image-plan`
-reports what a size costs the loaded model, the size its engine resizes to, and
-(with optional `max_tokens`) patch-aligned `recommended` dimensions. Recipes
-are in `client_recipes.md`.
+reports what a size costs the model (exact when loaded, or static checkpoint
+estimates with `estimated: true` when unloaded on `2.0.528+`), the size its
+engine resizes to, and (with optional `max_tokens`) patch-aligned `recommended`
+dimensions. Recipes are in `client_recipes.md`.

@@ -35,7 +35,7 @@ boundaries (`docs/api_integration.md` §12):
 
 | Pool | `/v1/models` discriminator | Capacity | Concurrency & placement |
 |---|---|---|---|
-| **Main GPU (`ModelRouter`)** | `chat` LLMs and GPU embeddings (`mlx-vlm`, `llama.cpp`) | `max_loaded_models` (default `1`) | Serialized behind one FIFO `GenerationGate`; switching `mlx` <-> `gguf` evicts the other family. Keep background embeddings off this pool during live chat (otherwise a GPU embedding call evicts the resident LLM). |
+| **Main GPU (`ModelRouter`)** | `chat` LLMs and GPU embeddings (`mlx`, `llama.cpp`) | `max_loaded_models` (default `1`) | Serialized behind one FIFO `GenerationGate`; switching `mlx` <-> `gguf` evicts the other family. Keep background embeddings off this pool during live chat (otherwise a GPU embedding call evicts the resident LLM). |
 | **MLX Audio sidecar (`AudioRouter`)** | `engine.runtime.value == "mlx-audio"` (streaming TTS / MLX STT) | Multi-model until unloaded | Separate OS process & Metal queue — streams TTS concurrently with LLM decoding; internal calls serialize behind one worker lock. Unify built-in + cloned voices on one donor-backed `CustomVoice` model (`voice_cloning` + `tts_instruct` + `tts_prosody`). |
 | **CoreAI ANE sidecar (`CoreAIRouter`)** | `engine.runtime.value == "coreai-ane"` (`compute == "ane"` STT & embeddings) | `4` co-resident models | Separate **Apple Neural Engine** silicon — zero Metal contention and zero LLM eviction. Prefer ANE STT over MLX STT so transcription + CPU `acoustics` overlap Metal `POST /v1/cache/warm` (`open_final_user_turn: true`) and never contend with TTS; pause/cancel background ANE embeds during active STT. |
 
@@ -48,7 +48,7 @@ boundaries (`docs/api_integration.md` §12):
 | `GET /v1/models` | Served models, capabilities, the `engine` object (incl. `vision`, `embedding`, `audio`) |
 | `GET /v1/capabilities` | Server version, features, Metal info, endpoint feature flags (`messages.supports_system_media`/`supports_video`, `cache_warm`, `embeddings.supports_coreai_ane`, `audio_*`) |
 | `POST /v1/models/{id}/load[?warm=true&warm_vision=true]` | Pay a model load up front (chat, GPU embedding, and non-evicting audio / `coreai-ane` embedding models) |
-| `POST /v1/models/{id}/image-plan` | Tokens, resize target, and optional `max_tokens` patch-aligned `recommended` dimensions; resident models only (409 otherwise) |
+| `POST /v1/models/{id}/image-plan` | Tokens, resize target, and optional `max_tokens` patch-aligned `recommended` dimensions — exact when resident, static `estimated: true` when unloaded with patch geometry (`2.0.528+`; 409 if static geometry unavailable, 400 text-only) |
 | `DELETE /v1/requests/{request_id}` | Cancel by `X-Request-ID` across `/v1/messages`, `/v1/cache/warm`, `/v1/embeddings` (incl. `coreai-ane`), and `/v1/audio/*` |
 | `POST /v1/requests/{request_id}/reasoning-end` | Close the open thinking block early, by `X-Request-ID` (`wire_reference.md`) |
 | `POST /v1/embeddings` | One vector per input item across MLX, gguf, and non-evicting `coreai-ane` (`embeddings.md`) |
@@ -290,10 +290,10 @@ are forbidden on model configs.
 | Route | Purpose |
 |---|---|
 | `GET/HEAD /health` | Unauthenticated liveness check returning `200 {"status": "ok"}`, or HTTP `503 {"status": "stalled"}` (`2.0.422+`) if an active generation worker stalls past `HEYLOOK_WORKER_STALL_SECONDS` (`300s` default; idle never stalls; `<= 0` disables; exempt from the access gate with zero extra fields disclosed) |
-| `GET/HEAD/POST /login`, `POST /logout` | Browser session sign-in (`heylook_session` cookie; per-peer 10/60s `429` rate limit — also enforced on repeated invalid `x-api-key` / `Authorization: Bearer` attempts — + safe same-origin `?next=`) and server-side session revocation (`include_in_schema=False`; API clients send `x-api-key` or `Authorization: Bearer` directly instead) |
+| `GET/HEAD/POST /login`, `POST /logout` | Browser session sign-in (`heylook_session` cookie; per-peer `429` rate limit — 10/60s on `POST /login` and 20/60s on repeated invalid `x-api-key` / `Authorization: Bearer` attempts, trusting rightmost `X-Forwarded-For` from loopback or top-level `trusted_proxies` — + safe same-origin `?next=`) and server-side session revocation (`include_in_schema=False`; API clients send `x-api-key` or `Authorization: Bearer` directly instead) |
 | `POST /v1/cache/clear` (admin) | Clear prompt and vision caches for one model or all |
 | `POST /v1/data/clear` (admin) | Delete every conversation and message (`{conversations_deleted}`). Presets survive |
-| `GET /v1/system/metrics` | RAM, loaded models, per-model memory; unknown readings are null |
+| `GET /v1/system/metrics` | RAM, loaded models, per-model memory, and MLX `prefix_cache_mb`/`vision_cache_mb` occupancy (`2.0.510+`); unknown readings are null |
 | `GET /v1/performance/profile/{1h\|6h\|24h\|7d}` | Aggregated timing by phase |
 | `POST /v1/telemetry/events` | heylook's own frontend events; not for integrations |
 | `GET /v1/ui/applets` | Discover validated frontend applet manifests under `/applets/` (`2.0.378+`); for the bundled web shell, not external integrations (`/loom` and `/loom.html` return `307` -> `/#/loom` from `2.0.380+`) |

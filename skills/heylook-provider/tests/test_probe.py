@@ -77,7 +77,7 @@ def fact(value):
 
 VISION_ROW = {
     "id": "qwen-vl", "provider": "mlx", "capabilities": ["chat", "vision"],
-    "engine": {"runtime": fact("mlx-vlm"),
+    "engine": {"runtime": fact("mlx"),
                "context": {"length": fact(262144), "running": fact(32768)},
                "thinking": {"switch": None,
                             "depth": {"variable": "reasoning_effort",

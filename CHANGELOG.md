@@ -4,6 +4,17 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.13] - 2026-12-19
+
+### Changed
+
+- **`heylook-provider` (`v0.30.15` -> `v0.30.16`, verified against `heylookitsanllm 2.0.531`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/wire_reference.md`](skills/heylook-provider/skills/heylook-provider/references/wire_reference.md), [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), [`references/model_guidance.md`](skills/heylook-provider/skills/heylook-provider/references/model_guidance.md), [`references/client_recipes.md`](skills/heylook-provider/skills/heylook-provider/references/client_recipes.md), [`references/gemini_migration.md`](skills/heylook-provider/skills/heylook-provider/references/gemini_migration.md), [`README.md`](skills/heylook-provider/README.md), and tests for `heylookitsanllm 2.0.495`–`2.0.531`:
+    - Standardized MLX `engine.runtime.value` on `"mlx"` (post-`mlx-vlm` exit in `2.0.527`, retiring text diffusion and documenting native `tool_parsers/`).
+    - Documented per-request `cache_prompt: false` cache bypass (`2.0.498+`), unload-safe static-geometry `POST /v1/models/{id}/image-plan` (`estimated: true`, `400` text-only, `409` only when static geometry is absent, `2.0.528+`/`2.0.530+`), additive `performance.{cache,speculative}` and `ModelMetrics` cache-occupancy fields (`2.0.510+`), `engine.health_warnings`, `draft_blocked: "pipeline_parallel"`, `APC_CHECKPOINT_ENTRIES = 64`, and `ClientWriteStallMiddleware` (`60s` stalled-reader abort, `2.0.522+`).
+    - Corrected `[settings].trusted_proxies` to top-level `trusted_proxies` in `heylook.toml` (plus distinct `429` throttling thresholds: `10/60s` on `POST /login` vs. `20/60s` on invalid `x-api-key`/`Bearer`).
+    - Updated `model_guidance.md` for native pure-MLX `Gemma 4` (`dspark`), `Muse-Glimmer 1.5` (depth-only `reasoning_effort`, bidirectional SWA `DFlash2` `bs=8`), and `Mistral 5` (Pixtral `patch_align_px = 28`, Tekken v15 `[THINK]`, bundled MTP).
+
 ## [0.43.12] - 2026-12-15
 
 ### Changed
