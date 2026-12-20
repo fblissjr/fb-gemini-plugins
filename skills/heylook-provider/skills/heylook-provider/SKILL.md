@@ -2,7 +2,7 @@
 name: heylook-provider
 description: Wire an application to heylook (heylookitsanllm), a local multimodal LLM, embedding, and audio server on Apple Silicon serving MLX, gguf, and CoreAI ANE models over an Anthropic Messages-conformant /v1/messages endpoint plus /v1/presets/{sync,resolve}, /v1/cache/warm, /v1/embeddings, and /v1/audio/*. Use when adding heylook alongside Gemini, OpenAI or Anthropic, choosing between direct /v1/messages, server-first presets and the conversation store, wiring Anthropic tools, sending system images or user video bursts/clips, tuning thinking budgets/effort, samplers, prefix-scoped multimodal caching or /v1/cache/warm, configuring x-api-key/Bearer auth, debugging 400/401/403/404/409/422/429/503 errors, parsing SSE streams, cancelling requests or ending thinking early, computing multimodal embeddings (MLX, gguf, ANE), or running native STT (MLX/ANE) and streaming PCM16 TTS (cloning, instruct, prosody). Covers runtime model discovery, capability gating, model-family guidance (Qwen4, Gemma 4, Muse-Glimmer, Qwen3-TTS), Anthropic SDK vs raw HTTP, and patch-aligned image resize. Not for hosted Gemini APIs or working inside heylook itself.
 metadata:
-  verified_against: "heylookitsanllm 2.0.557"
+  verified_against: "heylookitsanllm 2.0.558"
 ---
 
 # heylook as an inference provider
