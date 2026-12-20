@@ -1,6 +1,6 @@
 # heylook-provider
 
-*Last updated: 2026-12-19*
+*Last updated: 2026-12-20*
 
 Integration knowledge and runtime capability discovery for [heylook](https://github.com/fblissjr/heylookitsanllm) (`heylookitsanllm`), a local multimodal LLM, embedding, and audio server on Apple Silicon serving MLX, gguf, and Apple Neural Engine (`coreai-ane`) models. Built for **Google Antigravity** (`agy` CLI v1.4.0+ and Antigravity App v2.24.0+), **Gemini CLI**, **Gemini Spark** (`Customize > Skills`), and **Claude Code** when applications add `heylook` as an inference provider — not for working inside the server codebase.
 
@@ -80,10 +80,11 @@ python3 skills/heylook-provider/skills/heylook-provider/scripts/probe.py --base 
 
 ## What it carries
 
-heylook exposes one inference route, the Anthropic Messages-conformant
-`/v1/messages` (the OpenAI-compatible `/v1/chat/completions` was removed in
-heylook 1.79.66). An Anthropic SDK habit mostly transfers; what does not is
-everything following from the server being **local and single-user**:
+heylook exposes `/v1/messages` plus shared-prefix `POST /v1/messages/branches`
+(`2..8` lockstep MLX arms with `branch_index` SSE multiplexing; OpenAI-compatible
+`/v1/chat/completions` was removed in heylook 1.79.66). An Anthropic SDK habit
+mostly transfers; what does not is everything following from the server being
+**local and single-user**:
 
 - Model ids are **install-local** — the registry is override-only, so the
   served roster is whatever the operator downloaded. Discovery is not

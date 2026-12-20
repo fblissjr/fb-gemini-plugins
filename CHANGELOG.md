@@ -4,6 +4,16 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.15] - 2026-12-20
+
+### Changed
+
+- **`heylook-provider` (`v0.30.17` -> `v0.30.18`, verified against `heylookitsanllm 2.0.557`)**:
+  - Updated [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/wire_reference.md`](skills/heylook-provider/skills/heylook-provider/references/wire_reference.md), [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md), [`references/model_guidance.md`](skills/heylook-provider/skills/heylook-provider/references/model_guidance.md), [`references/client_recipes.md`](skills/heylook-provider/skills/heylook-provider/references/client_recipes.md), [`references/gemini_migration.md`](skills/heylook-provider/skills/heylook-provider/references/gemini_migration.md), [`README.md`](skills/heylook-provider/README.md), and [`tests/test_recipes.py`](skills/heylook-provider/tests/test_recipes.py) for `heylookitsanllm 2.0.533`–`2.0.557`:
+    - Added `POST /v1/messages/branches` (`2..8` lockstep arms, `BranchArmParams`, `branch_index` SSE multiplexing + `branches_stop`), `"shared_prefix_batch"`, `engine.decoding.min_branch_batch_size` (`2`), `HEYLOOK_SHARED_PREFIX_SDPA=0` (`ForkedPrefixKVCache` + 2-kernel Metal cascade), and `build_branches_body` / `stream_branches` client recipes with unit tests.
+    - Documented `top_n_sigma`, `xtc_probability`/`xtc_threshold` (MLX deterministic reply-only `SS_XTC` vs GGUF coin-flip), `thinking.prefix` (`<= 4096` chars), `preserve_thinking`, `loop_contrast` retired (`422`), `layer_contrast` across 4 native MLX families (Muse `output_multiplier` fix), and Muse channel-hop `thinking.budget_tokens` + `thinking_loop_guard`.
+    - Documented `engine.vision.supported_soft_tokens` (`[70, 140, 280, 560, 1120]` on Gemma 4), `MLXModelConfig.image_max_tokens`, Muse/Mistral zero-resample sizing, `presets.description` (`v9`), `/v1/presets/schema` structured `help` (`VALID_HELP_BADGES`), the new 12-preset `Knobs` catalog, `17` bundled chat-template variants, and modularized `docs/api_contract/*.md` + `docs/api_integration/*.md` docs.
+
 ## [0.43.14] - 2026-12-19
 
 ### Changed

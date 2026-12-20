@@ -26,10 +26,10 @@ specific model families served by heylook.
 
 | Feature / request parameter | MLX drafting (`mtp` & `dflash`) | Prefix cache (APC) | Notes |
 |---|---|---|---|
-| `temperature`, `top_p`, `top_k`, `min_p`, `seed` | **Active** | Preserved | Lossless **Sun et al. block verification** (`2.0.421+`); stateless per-request `mx.random.key` (`2.0.422+`) |
+| `temperature`, `top_p`, `top_k`, `min_p`, `top_n_sigma`, `xtc_*`, `seed` | **Active** | Preserved | Lossless **Sun et al. block verification** (`2.0.421+`); `top_n_sigma` & reply-only deterministic `SS_XTC` (`2.0.555+`); stateless `mx.random.key` (`2.0.422+`) |
 | `presence_penalty`, `repetition_penalty` | **Active** (`mtp` & `dflash`) | Preserved | MLX counts generated tokens only; GGUF includes prompt tail |
-| `thinking.budget_tokens`, `thinking_loop_guard`, & live `reasoning-end` | **Active** (`mtp` & `dflash`) | Preserved | Forces clean thought close (or breaks degenerate thinking loops via `thinking_loop_guard: "standard" | "strict"`) and transitions directly to reply; `/v1/cache/warm` persists drafter KV |
-| `layer_contrast` (DoLa) / `loop_contrast` | Disabled for turn | Preserved | `layer_contrast` passes through `<think>` (`0.0`) until reply |
+| `thinking.budget_tokens`, `thinking.prefix`, `thinking_loop_guard`, & live `reasoning-end` | **Active** (`mtp` & `dflash`) | Preserved | Includes Muse channel-hop close (`2.0.553+`); `prefix` pre-injects thought onset (`2.0.551+`); `/v1/cache/warm` persists drafter KV |
+| `layer_contrast` (DoLa) | Disabled for turn | Preserved | 4 native MLX families (`qwen4*`, `qwen3_5*`, `gemma4*`, `muse_glimmer*`); passes through `<think>` (`0.0`); `loop_contrast` retired `422` (`2.0.551`) |
 | Prompts exceeding `draft_max_context` or `pipeline_parallel` | Disabled for turn | Preserved | Reported in `performance.decoding.draft_blocked` |
 
 4. **Sampler speed & penalty hygiene across all families:**
@@ -85,9 +85,17 @@ specific model families served by heylook.
     softcap on the premature reference layer and bypasses `<think>`, though it
     disables MTP for that turn.
 - **Vision geometry, prefix caching & multi-second render gaps:**
-  - Unlike dynamic-resolution Qwen VLMs, Gemma 4 encodes images at a fixed token
-    budget per image; snap client-side crops to `engine.vision.patch_align_px`
-    (`48`) to hit MLX's zero-resample fast path.
+  - Unlike dynamic-resolution Qwen VLMs, Gemma 4 encodes images across discrete
+    soft-token tiers advertised in `engine.vision.supported_soft_tokens`
+    (`[70, 140, 280, 560, 1120]`, capped via `MLXModelConfig.image_max_tokens`,
+    `2.0.552+`); snap client-side crops to `engine.vision.patch_align_px` (`48`)
+    to hit MLX's zero-resample fast path.
+  - On `2.0.536`–`2.0.557`, native Gemma 4 gains `DensePrefillQuantizedLinear`
+    (bounded `256..131072` rows, GPU gen `13/14`, `HEYLOOK_DENSE_PREFILL=0`),
+    chunked `D=512` causal verify SDPA (`HEYLOOK_D512_VERIFY_CHUNK=0`), and
+    shared-prefix multi-branch decoding (`POST /v1/messages/branches`, beating
+    sequential MTP `B=1` from `B >= 2` on both `26B-A4B` MoE and `31B` Dense,
+    plus `ForkedPrefixKVCache` + 2-kernel Metal cascade at long prefixes).
   - For iterative image-editing pipelines (e.g. ComfyUI / prompt expanders),
     keep top-level `system` byte-stable and place the reference image *ahead* of
     varying per-request edit instructions (or pin it in `system_media`). On
@@ -166,9 +174,12 @@ specific model families served by heylook.
   defaults to `enable_thinking: false`, whereas native pure-MLX
   `Muse-Glimmer 1.5` (`2.0.517+`) uses depth-only `reasoning_effort` (no
   boolean switch, often defaulting to `xhigh`, flagged in
-  `engine.health_warnings`), ATEM tool calls, and bidirectional SWA `DFlash2`
-  drafting (`default_runtime_block_size = 8`). Always read `engine.thinking`
-  and `engine.vision` from `/v1/models`.
+  `engine.health_warnings`), ATEM tool calls, zero-resample vision sizing
+  (`2.0.552+`), `layer_contrast` (with `output_multiplier` fixed in `2.0.551`),
+  multi-token channel-hop `thinking.budget_tokens` and `thinking_loop_guard`
+  (`2.0.553+`), and bidirectional SWA `DFlash2` drafting
+  (`default_runtime_block_size = 8`). Always read `engine.thinking` and
+  `engine.vision` from `/v1/models`.
 - **MLX vs. GGUF control parity:** Gate contrastive controls on
   `capabilities` (`layer_contrast` is MLX-only and absent on
   GGUF). On GGUF (`llama-server`), remember penalties inspect the prompt tail
@@ -181,7 +192,8 @@ specific model families served by heylook.
 
 - **Native pure-MLX (`2.0.507+`):** Uses Tekken v15 `[THINK]`/`[/THINK]`
   delimiters, `[TOOL_CALLS]...[ARGS]...` tool calls, Pixtral vision
-  (`engine.vision.patch_align_px = 28`, per-image `VisionFeatureCache` reuse),
+  (`engine.vision.patch_align_px = 28`, zero-resample short-circuit `2.0.552+`,
+  per-image `VisionFeatureCache` reuse),
   hybrid recurrent GDP + sparse attention CoW prefix caching, and bundled MTP
   drafting (`block_size = 4`). Check `engine.thinking.depth` and
   `engine.health_warnings` (some checkpoints default to `'high'` reasoning
@@ -195,28 +207,31 @@ specific model families served by heylook.
   through `xhigh`, where `none` is in `engine.thinking.depth.off`) with no
   separate boolean `enable_thinking` switch (`client_recipes.md`, Thinking
   control).
-- **`loop_contrast` instead of `layer_contrast`:** Advertises `loop_contrast`
-  (`0.6`–`1.2`), mutually exclusive with `layer_contrast`. Disables drafting for
-  that turn while preserving prefix cache via speculative rollback.
+- **`loop_contrast` retired (`422` in `2.0.551`):** `loop_cd.py` was removed;
+  use `layer_contrast` (DoLa) on supported native MLX families instead.
 
 ---
 
 ## Bundled starter presets (`heylook presets sync --bundled`)
 
-Operators can load 13 settings-only starter presets (zero `system_prompt`, so
-they compose via the override-box rule over any caller prompt). Useful reference
-profiles when building client presets:
+Operators can load **12 sparse settings-only `Knobs` presets** (`2.0.555+`,
+zero `system_prompt`, each carrying `description` in schema `v9` so they compose
+via the override-box rule over any caller prompt):
 
-| Goal | Bundled preset | Key settings | MTP active |
+| Preset | Key settings | MTP active | Purpose |
 |---|---|---|---|
-| Vendor-aligned general chat | `normal` | `temp 1.0`, `top_p 0.95`, `max_tokens 16000` (omits `top_k`/thinking) | Yes |
-| Exact code, SQL, schemas | `precise-code` | `temp 0.2`, `top_p 0.9`, `top_k 20`, `presence 0.0`, thinking on | Yes |
-| Low-latency direct Q&A | `fast-direct` | `temp 0.7`, `top_p 0.8`, `top_k 20`, `presence 0.5`, thinking off | Yes |
-| Capped-scratchpad (ideal for Gemma 4) | `creative-sketch` | `temp 1.05`, `top_p 1.0`, `min_p 0.05`, `top_k 0`, `presence 0.4`, thinking on + `budget_tokens 512` | Yes |
-| Broad ideation with graceful CoT cap | `creative-brainstorm` | `temp 1.1`, `top_p 1.0`, `min_p 0.05`, `top_k 0`, `presence 0.3`, `budget_tokens 384` | Yes |
-| Expressive prose at full MTP speed | `creative-storyteller-fast` | `temp 1.15`, `top_p 1.0`, `min_p 0.05`, `top_k 0`, `presence 0.55`, `reasoning_effort: "low"`, `budget_tokens 384` | Yes |
-| Plotted prose with anti-cliche DoLa | `creative-plotted-noir` | `temp 1.0`, `top_p 1.0`, `min_p 0.05`, `top_k 0`, `presence 0.35`, `low`, `budget_tokens 256`, `layer_contrast 0.95` | No (`DoLa`) |
-| Zero-thinking vivid / anti-cliche | `creative-polished` / `creative-dola` / `creative-razor-voice` | `temp 1.0`, `top_p 1.0`, `min_p 0.05`, `top_k 0`, `presence 0.4`, thinking off (`+ layer_contrast 0.75` or `1.35`) | `polished` only |
+| `vendor-default` | `{}` (`tags: ["default", "reset"]`, `kind: "sampler"`) | Yes | Resets every knob to vendor/`model.heylook.toml` defaults |
+| `precise-code-json` | `temp 0.2`, `top_p 0.9`, `top_k 20`, `presence 0.0`, thinking on | Yes | Crisp syntax, identifiers, and types |
+| `fast-direct-chat` | `temp 0.75`, `top_p 1.0`, `top_k 0`, `min_p 0.05`, `presence 0.35`, thinking off | Yes | Low-latency everyday chat |
+| `reasoned-concise` | `temp 0.8`, `presence 0.0`, `low`, `budget 384`, `loop_guard: standard` | Yes | Short, guarded analysis scratchpads |
+| `vision-extract-direct` | `temp 0.2`, `top_p 0.9`, `top_k 20`, `presence 0.0`, thinking off | Yes | Fast multimodal extraction / OCR / JSON |
+| `creative-polished-fast` | `temp 1.0`, `top_p 1.0`, `top_k 0`, `min_p 0.05`, `presence 0.35`, thinking off | Yes | Clean, natural prose at full speed |
+| `creative-storyteller-capped` | `temp 1.08`, `top_p 1.0`, `top_k 0`, `min_p 0.05`, `low`, `budget 384`, `loop_guard: standard`, `xtc 0.5 / 0.1` | Yes | Brief scene planning + reply-only `SS_XTC` |
+| `creative-anti-cliche-xtc` | `temp 1.05`, `top_p 1.0`, `top_k 0`, `min_p 0.04`, `top_n_sigma 2.0`, `xtc 0.65 / 0.1`, thinking off | Yes | Everyday anti-slop without DoLa's speed hit |
+| `creative-dola-voice` | `temp 1.0`, `top_p 1.0`, `top_k 0`, `min_p 0.05`, `presence 0.35`, `layer_contrast 0.85`, thinking off | No (`DoLa`) | Literary diction via DoLa (MLX-only) |
+| `ideation-brainstorm` | `temp 1.15`, `top_p 1.0`, `top_k 0`, `min_p 0.04`, `top_n_sigma 2.2`, `budget 384`, thinking on | Yes | Bounded brainstorming scratchpad |
+| `loom-vivid-branch` | `temp 1.2`, `top_p 1.0`, `top_k 0`, `min_p 0.05`, `presence 0.45`, thinking off | Yes | Multi-branch `/loom` variety at full batch speed |
+| `loom-wild-exploratory` | `temp 1.35`, `top_p 1.0`, `top_k 0`, `min_p 0.07`, `presence 0.6`, `top_n_sigma 1.85`, thinking off | Yes | Maximum lateral leap for `/loom` forks |
 
 When dialing `layer_contrast > 1.1`, keep `temperature <= 1.05` and
 `min_p >= 0.05` so amplified mid-rank tokens stay coherent.

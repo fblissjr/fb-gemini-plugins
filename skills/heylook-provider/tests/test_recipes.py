@@ -88,6 +88,13 @@ def _warm_ns() -> dict:
     return ns
 
 
+@lru_cache(maxsize=1)
+def _branches_ns() -> dict:
+    ns: dict = {}
+    exec(compile(_block_with("def build_branches_body"), "client_recipes.md:branches", "exec"), ns)
+    return ns
+
+
 class TestPresetExpansion:
     def test_override_box_leaves_existing_system_prompt_when_preset_prompt_empty(self):
         apply_preset = _preset_ns()["apply_preset_to_request"]
@@ -527,3 +534,92 @@ class TestAudioRecipes:
         assert seeded["top_k"] == 30
         assert seeded["subtalker_temperature"] == 0.0
         assert seeded["seed"] == 42
+
+
+class TestSharedPrefixBranchesRecipe:
+    def test_build_branches_body_validates_arm_count_and_keys(self):
+        build = _branches_ns()["build_branches_body"]
+        body = build(
+            "m1",
+            [{"role": "user", "content": "Hello"}],
+            [{"temperature": 0.9, "seed": 1}, {"temperature": 1.2, "seed": 2, "min_p": None}],
+            system="Be vivid.",
+            thinking=False,
+        )
+        assert body["model"] == "m1"
+        assert body["system"] == "Be vivid."
+        assert body["thinking"] is False
+        assert body["stream"] is True
+        assert body["branches"] == [{"temperature": 0.9, "seed": 1}, {"temperature": 1.2, "seed": 2}]
+
+        with pytest.raises(ValueError, match="2..8"):
+            build("m1", [], [{"seed": 1}])
+        with pytest.raises(ValueError, match="forbidden"):
+            build("m1", [], [{"seed": 1}, {"system": "nope"}])
+
+    def test_stream_branches_demuxes_branch_index_and_stops_on_branches_stop(self, monkeypatch):
+        import json as _json
+        ns = _branches_ns()
+        stream_branches = ns["stream_branches"]
+
+        lines = [
+            "event: content_block_delta",
+            "data: " + _json.dumps({"branch_index": 0, "delta": {"type": "text_delta", "text": "A1"}}),
+            "",
+            "event: content_block_delta",
+            "data: " + _json.dumps({"branch_index": 1, "delta": {"type": "thinking_delta", "thinking": "t"}}),
+            "",
+            "event: content_block_delta",
+            "data: " + _json.dumps({"branch_index": 1, "delta": {"type": "text_delta", "text": "B1"}}),
+            "",
+            "event: message_delta",
+            "data: " + _json.dumps({"branch_index": 0, "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 1}}),
+            "",
+            "event: branches_stop",
+            "data: " + _json.dumps({"usage": {"output_tokens": 2}, "performance": {"generation_tps": 100.0}}),
+            "",
+        ]
+
+        class _FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def raise_for_status(self):
+                return None
+
+            def iter_lines(self):
+                return iter(lines)
+
+        class _FakeClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def stream(self, method, url, **kwargs):
+                assert method == "POST"
+                assert url.endswith("/v1/messages/branches")
+                return _FakeResp()
+
+        monkeypatch.setattr(ns["httpx"], "Client", _FakeClient)
+        seen = []
+        arms, stop = stream_branches(
+            "http://localhost:8000",
+            "m1",
+            [{"role": "user", "content": "Go"}],
+            [{"seed": 1}, {"seed": 2}],
+            on_text=lambda i, t: seen.append((i, t)),
+        )
+        assert arms[0]["text"] == "A1"
+        assert arms[0]["stop_reason"] == "end_turn"
+        assert arms[1]["thinking"] == "t"
+        assert arms[1]["text"] == "B1"
+        assert seen == [(0, "A1"), (1, "B1")]
+        assert stop["usage"]["output_tokens"] == 2

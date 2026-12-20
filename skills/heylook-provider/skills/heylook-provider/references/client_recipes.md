@@ -13,10 +13,10 @@ and EXIF orientation, and `test_recipes.py` runs `build_preset_sync_body`,
 `build_preset_resolve_body`, `apply_preset_to_request`,
 `thinking_options`, `plan_embedding_batches`, `pick_ane_embedding_model`,
 `pick_stt_model`, `pick_tts_model`, `build_tts_speech_body`, `warm_cache`,
-and URL-encoding assertions.
+`build_branches_body`, `stream_branches`, and URL-encoding assertions.
 The live-HTTP Python blocks and the TypeScript streaming client match the wire
 contract at the version in SKILL.md's frontmatter (schema-checked against
-`2.0.532`). The `sharp` recipe was not executed; its settings are
+`2.0.557`). The `sharp` recipe was not executed; its settings are
 transcribed from heylook's own frontend.
 
 That test extraction split is not bookkeeping. The Pillow recipe once shipped
@@ -926,10 +926,12 @@ def warm_cache(
     open_final_user_turn: bool = False,
     thinking: bool | dict | None = None,
     reasoning_effort: str | None = None,
+    preserve_thinking: bool | None = None,
     request_id: str | None = None,
     api_key: str | None = None,
 ) -> dict:
     """Prefill-only cache warm. Identical cached prefixes return processed_tokens=0.
+    Pass `thinking={"prefix": "..."}` only with `open_final_user_turn=False` (`400` otherwise).
     Pass request_id so callers can cancel via DELETE /v1/requests/{request_id}."""
     body: dict = {
         "model": model,
@@ -942,6 +944,8 @@ def warm_cache(
         body["thinking"] = thinking
     if reasoning_effort is not None:
         body["reasoning_effort"] = reasoning_effort
+    if preserve_thinking is not None:
+        body["preserve_thinking"] = bool(preserve_thinking)
     key = (api_key or os.environ.get("HEYLOOK_API_KEY") or "").strip()
     hdrs = {"X-Request-ID": request_id or str(uuid.uuid4())}
     if key:
@@ -1011,6 +1015,134 @@ r = httpx.post(f"{base}/v1/models/{quote(model, safe='')}/load", params={"warm":
 
 `warm=true` pays the Metal kernel JIT with a 1-token generation behind the
 generation gate: do it on startup and on a model switch, never per request.
+
+## Python: shared-prefix multi-branch streaming (`POST /v1/messages/branches`)
+
+On MLX models advertising `"shared_prefix_batch"` (`2.0.556+`–`2.0.557+`),
+prefill a shared prompt once at `B=1` and decode `2..8` lockstep arms with
+per-arm post-prefill sampler overrides (`BranchArmParams`, `extra="forbid"`).
+Streamed SSE events carry `branch_index: 0..B-1` and terminate on
+`event: branches_stop`:
+
+```python
+import json
+import os
+import uuid
+
+import httpx
+
+_BRANCH_ARM_ALLOWED_KEYS = frozenset({
+    "max_tokens",
+    "temperature",
+    "top_p",
+    "top_k",
+    "min_p",
+    "top_n_sigma",
+    "xtc_probability",
+    "xtc_threshold",
+    "repetition_penalty",
+    "repetition_context_size",
+    "presence_penalty",
+    "seed",
+    "stop_sequences",
+})
+
+
+def build_branches_body(
+    model: str,
+    messages: list[dict],
+    branches: list[dict],
+    *,
+    system: str | list[dict] | None = None,
+    stream: bool = True,
+    **shared_options,
+) -> dict:
+    """Build a POST /v1/messages/branches payload for 2..8 lockstep arms."""
+    if not (2 <= len(branches) <= 8):
+        raise ValueError(f"branches must contain 2..8 arms, got {len(branches)}")
+    cleaned_arms: list[dict] = []
+    for idx, arm in enumerate(branches):
+        extra = set(arm) - _BRANCH_ARM_ALLOWED_KEYS
+        if extra:
+            raise ValueError(f"arm {idx} has forbidden BranchArmParams keys: {sorted(extra)}")
+        cleaned_arms.append({k: v for k, v in arm.items() if v is not None})
+    body: dict = {
+        "model": model,
+        "messages": list(messages),
+        "branches": cleaned_arms,
+        "stream": bool(stream),
+    }
+    if system is not None:
+        body["system"] = system
+    body.update({k: v for k, v in shared_options.items() if v is not None})
+    return body
+
+
+def stream_branches(
+    base: str,
+    model: str,
+    messages: list[dict],
+    branches: list[dict],
+    *,
+    system: str | list[dict] | None = None,
+    api_key: str | None = None,
+    on_text=None,
+    **shared_options,
+) -> tuple[list[dict], dict]:
+    """Stream multiplexed POST /v1/messages/branches SSE events.
+
+    Returns (per_arm_results, branches_stop_payload). Cancel all arms via
+    DELETE /v1/requests/{request_id}.
+    """
+    body = build_branches_body(
+        model, messages, branches, system=system, stream=True, **shared_options
+    )
+    arms = [{"text": "", "thinking": "", "stop_reason": None, "usage": {}} for _ in branches]
+    key = (api_key or os.environ.get("HEYLOOK_API_KEY") or "").strip()
+    headers = {"Content-Type": "application/json", "X-Request-ID": str(uuid.uuid4())}
+    if key:
+        headers["x-api-key"] = key
+
+    stop_payload: dict | None = None
+    with httpx.Client(timeout=httpx.Timeout(None, connect=10.0)) as client:
+        with client.stream("POST", f"{base}/v1/messages/branches", json=body, headers=headers) as r:
+            r.raise_for_status()
+            event = None
+            for line in r.iter_lines():
+                if not line:
+                    event = None
+                    continue
+                if line.startswith("event: "):
+                    event = line[7:]
+                    continue
+                if not (line.startswith("data: ") and event):
+                    continue
+                data = json.loads(line[6:])
+                if event == "branches_stop":
+                    stop_payload = data
+                    break
+                if event == "error":
+                    err = data.get("error") or {}
+                    raise RuntimeError(f"{err.get('type')}: {err.get('message')}")
+                idx = data.get("branch_index")
+                if not isinstance(idx, int) or not (0 <= idx < len(arms)):
+                    continue
+                if event == "content_block_delta":
+                    delta = data.get("delta") or {}
+                    if delta.get("type") == "thinking_delta":
+                        arms[idx]["thinking"] += delta.get("thinking") or delta.get("text") or ""
+                    elif delta.get("type") == "text_delta":
+                        chunk = delta.get("text") or ""
+                        arms[idx]["text"] += chunk
+                        if on_text and chunk:
+                            on_text(idx, chunk)
+                elif event == "message_delta":
+                    arms[idx]["stop_reason"] = (data.get("delta") or {}).get("stop_reason")
+                    arms[idx]["usage"] = data.get("usage") or {}
+    if stop_payload is None:
+        raise RuntimeError("branch stream ended without branches_stop")
+    return arms, stop_payload
+```
 
 ## Python: multimodal embeddings with dynamic limits
 

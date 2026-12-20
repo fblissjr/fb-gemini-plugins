@@ -22,8 +22,9 @@ second backend.
 | `generationConfig.seed` | `seed` |
 | `generationConfig.stopSequences` | `stop_sequences` (matched on reply text only, not thinking) |
 | `generationConfig.responseMimeType` + `responseSchema` | **`response_format` is removed (`422`)** — we do not use grammar-constrained decoding; specify the format in `system` (or a text `addon` preset) or use `tools`, and validate client-side |
-| `generationConfig.thinkingConfig` | `thinking` (bool, or `{"type", "budget_tokens"}` on models with `thinking_budget`) plus `reasoning_effort` in the model's own vocabulary |
-| *(no direct Gemini equivalent)* | `cache_prompt: false` bypasses prefix/vision cache lookup and store for one request without clearing cached entries (`2.0.498+`) |
+| `generationConfig.thinkingConfig` | `thinking` (bool, or `{"type", "budget_tokens", "prefix"}` on capable models; `prefix` <= 4096 chars pre-injects thought onset) plus `reasoning_effort` in the model's own vocabulary and optional `preserve_thinking` |
+| `generationConfig.candidateCount` (shared prefix) | `POST /v1/messages/branches` (`2..8` lockstep MLX arms on `"shared_prefix_batch"` models, single `B=1` prefill, multiplexed `branch_index` SSE + `branches_stop`) |
+| *(no direct Gemini equivalent)* | `top_n_sigma`, `xtc_probability`/`xtc_threshold` (MLX deterministic reply-only `SS_XTC`, lossless under drafting; GGUF coin-flip), `cache_prompt: false` bypass (`2.0.498+`) |
 | `candidates[].content.parts[].text` | a `text` output block |
 | `candidates[].finishReason` | `stop_reason` (`end_turn` / `max_tokens` / `stop_sequence` / `tool_use`) |
 | `usageMetadata.promptTokenCount` | `usage.input_tokens + usage.cache_read_input_tokens` (`input_tokens` alone is only what this request processed) |
@@ -128,4 +129,4 @@ grid to hit MLX's zero-resample fast path). `/v1/models/{id}/image-plan`
 reports what a size costs the model (exact when loaded, or static checkpoint
 estimates with `estimated: true` when unloaded on `2.0.528+`), the size its
 engine resizes to, and (with optional `max_tokens`) patch-aligned `recommended`
-dimensions. Recipes are in `client_recipes.md`.
+dimensions. `docs/api_integration/*.md` (modularized from `docs/api_integration.md` in `2.0.554+`) and `client_recipes.md`.

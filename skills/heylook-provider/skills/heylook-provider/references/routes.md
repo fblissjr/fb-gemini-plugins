@@ -3,8 +3,9 @@
 All `/v1` operations (plus `/health` and `/login`), grouped by who calls them.
 An inference integration needs only the first group; the rest is here so a
 client knows what exists. Request and response shapes are in the running
-server's `/openapi.json`; heylook's own contract for each group is
-`docs/api_contract.md` in the heylook repo. When the server-wide access
+server's `/openapi.json`; heylook's own contract for each group is modularized
+under `docs/api_contract.md` -> `docs/api_contract/*.md` (and integration guides
+under `docs/api_integration.md` -> `docs/api_integration/*.md`, `2.0.554+`). When the server-wide access
 gate is enabled (`HEYLOOK_API_KEY` or mode-`0600` `<HOME>/.heylook/api_key`),
 every route except `/health` and `/login` assets requires `x-api-key`,
 `Authorization: Bearer`, or a `/login` session cookie (`wire_reference.md`,
@@ -43,8 +44,9 @@ boundaries (`docs/api_integration.md` §12):
 
 | Route | Purpose |
 |---|---|
-| `POST /v1/messages` | The inference wire, incl. `system` image blocks and user-turn `video` blocks (`wire_reference.md`) |
-| `POST /v1/cache/warm` | Prefill-only prefix warm (`messages: []` system-only or `open_final_user_turn: true` trailing media warm; cancellable via `DELETE /v1/requests/{id}`) |
+| `POST /v1/messages` | The inference wire, incl. `system` image blocks, user-turn `video` blocks, `thinking.prefix`, `preserve_thinking`, `top_n_sigma`, and `xtc_*` (`wire_reference.md`) |
+| `POST /v1/messages/branches` | Shared-prefix `2..8`-arm MLX batch inference (single `B=1` prefill, `ForkedPrefixKVCache` + 2-kernel Metal cascade, `BranchArmParams`, `branch_index` SSE multiplexing + `branches_stop`, `2.0.556+`–`2.0.557+`) |
+| `POST /v1/cache/warm` | Prefill-only prefix warm (`messages: []` system-only or `open_final_user_turn: true` trailing media warm; supports `thinking.prefix` when `open_final_user_turn: false`; cancellable via `DELETE /v1/requests/{id}`) |
 | `GET /v1/models` | Served models, capabilities, the `engine` object (incl. `vision`, `embedding`, `audio`) |
 | `GET /v1/capabilities` | Server version, features, Metal info, endpoint feature flags (`messages.supports_system_media`/`supports_video`, `cache_warm`, `embeddings.supports_coreai_ane`, `audio_*`) |
 | `POST /v1/models/{id}/load[?warm=true&warm_vision=true]` | Pay a model load up front (chat, GPU embedding, and non-evicting audio / `coreai-ane` embedding models) |
@@ -88,11 +90,12 @@ chat page uses it.
   `continue` extends the anchor row. `overrides` layers one-shot sampler
   values (and `model`) over the stored `params`.
 - **`params` and `overrides` use the store's key names, not the wire's.**
-  The keys are exactly `temperature`, `top_p`, `top_k`, `min_p`, `max_tokens`,
-  `repetition_penalty`, `repetition_context_size`, `presence_penalty`,
-  `loop_contrast`, `layer_contrast`, `enable_thinking`,
-  `reasoning_effort`, `thinking_loop_guard`, `seed` and `thinking_budget_tokens`, plus `model` in
-  `overrides`. Anything else is **dropped silently**, so `{"thinking": false}`
+  The keys are exactly `temperature`, `top_p`, `top_k`, `min_p`, `top_n_sigma`,
+  `xtc_probability`, `xtc_threshold`, `max_tokens`, `repetition_penalty`,
+  `repetition_context_size`, `presence_penalty`, `layer_contrast`,
+  `enable_thinking`, `reasoning_effort`, `preserve_thinking`,
+  `thinking_loop_guard`, `seed` and `thinking_budget_tokens` (`loop_contrast`
+  retired `2.0.551`), plus `model` in `overrides`. Anything else is **dropped silently**, so `{"thinking": false}`
   in `overrides` leaves thinking at the model's default. So is a key the model
   lacks the capability for (`enable_thinking` needs `thinking`,
   `reasoning_effort` needs `reasoning_effort`, `thinking_budget_tokens` needs
@@ -149,14 +152,14 @@ chat page uses it.
 
 | Route | Purpose |
 |---|---|
-| `GET /v1/presets/schema` | Machine-readable preset & sampler contract (`{channels, kinds, sampler_fields}`) derived from `ChatRequest` bounds & `SAMPLER_FIELD_SPECS` (`2.0.448+`) |
-| `GET/POST /v1/presets` | List `{presets, total}` (not paged; optional `?kind=`, `?namespace=` empty for personal, and `?tag=` filters); create (201; optional `system_media`, `tags`, `external_key`, `seeded_sha256`, `prompt_mode`, `composition`; duplicate `name` or `external_key` 409, blank 400) |
+| `GET /v1/presets/schema` | Machine-readable preset & sampler contract (`{channels, kinds, sampler_fields}`) derived from `ChatRequest` bounds & `SAMPLER_FIELD_SPECS`, including structured `help` (`{summary, when_to_use, watch_out, sweet_spot, badges}` from `VALID_HELP_BADGES`, `2.0.555+`) |
+| `GET/POST /v1/presets` | List `{presets, total}` (not paged; optional `?kind=`, `?namespace=` empty for personal, and `?tag=` filters); create (201; optional `description` `v9`, `system_media`, `tags`, `external_key`, `seeded_sha256`, `prompt_mode`, `composition`; duplicate `name` or `external_key` 409, blank 400) |
 | `GET /v1/presets/{id_or_key}` | Fetch one preset by internal `id` first, falling back to `external_key` (accepts slash-containing keys such as `writing/editor` raw or percent-encoded) |
-| `PUT/DELETE /v1/presets/{id}` | Patch top-level fields (`name`, `system_prompt`, `system_media`, `params`, `tags`, `external_key`, `seeded_sha256`, `prompt_mode`, `composition`; omitting `system_media` preserves images, `[]` clears; duplicate `name`/`external_key` 409), delete (resolves `id` or `external_key`, including slash-containing keys via `{preset_id:path}` on `2.0.459+`) |
+| `PUT/DELETE /v1/presets/{id}` | Patch top-level fields (`name`, `description`, `system_prompt`, `system_media`, `params`, `tags`, `external_key`, `seeded_sha256`, `prompt_mode`, `composition`; omitting `system_media` preserves images, `[]` clears; `description: null|""` clears; duplicate `name`/`external_key` 409), delete (resolves `id` or `external_key`, including slash-containing keys via `{preset_id:path}` on `2.0.459+`) |
 | `GET /v1/presets/{id}/system-media/{media_id}` | A stored preset `system_media` image blob |
-| `GET /v1/presets/export[?format=json\|md&id=<id_or_key>]` | Export one preset or all presets as `.json` (inlining stored `system_media` as portable base64), `.md`, or a safe flat ZIP archive (`Cache-Control: no-store`, `X-Content-Type-Options: nosniff`; `404` when empty/missing; `2.0.460+`) |
-| `POST /v1/presets/import[?dry_run=true\|false&overwrite=false\|true]` | Multipart upload of `.json`, `.md`/`.markdown`, or `.zip` preset files parsed server-side via `preset_io.py` and planned/applied through the shared sync engine (`dry_run=true` default; `413` over size cap, `400` on invalid/duplicate input; `2.0.460+`) |
-| `POST /v1/presets/sync` | Idempotent batch sync (`mode: "dry_run" \| "apply"`, default `"dry_run"`; flags `overwrite`, `auto_update`, `sync_params`, `reset_params`; preserves `prompt_mode`, `composition`, & `tags`; `409` on name/`external_key` collision) |
+| `GET /v1/presets/export[?format=json\|md&id=<id_or_key>]` | Export one preset or all presets as `.json` (inlining stored `system_media` as portable base64), `.md` (with `description` frontmatter), or a safe flat ZIP archive (`Cache-Control: no-store`, `X-Content-Type-Options: nosniff`; `404` when empty/missing; `2.0.460+`) |
+| `POST /v1/presets/import[?dry_run=true\|false&overwrite=false\|true]` | Multipart upload of `.json`, `.md`/`.markdown` (supports folded-scalar YAML `description`), or `.zip` preset files parsed server-side via `preset_io.py` and planned/applied through the shared sync engine (`dry_run=true` default; `413` over size cap, `400` on invalid/duplicate input; `2.0.460+`) |
+| `POST /v1/presets/sync` | Idempotent batch sync (`mode: "dry_run" \| "apply"`, default `"dry_run"`; flags `overwrite`, `auto_update`, `sync_params`, `reset_params`; preserves/updates `description`, `prompt_mode`, `composition`, & `tags`; `409` on name/`external_key` collision) |
 | `POST /v1/presets/resolve` | Chain one or more presets (`presets: [id \| external_key \| exact name]`) left-to-right, optionally fitted to `model` (`model` optional on `2.0.448+`), with optional caller `system`, `system_override`, `params`, and `inline_media` (`true` default; `false` keeps compact blob URL refs), recursively expanding recipe `composition` stacks (`404` missing ref, `400` cycle/depth > 4, max 64 expanded) and returning `{model, messages_payload, resolved_system_prompt, resolved_system_media, system_media_placement, resolved_params, resolved_presets, resolved_tags, system_segments, param_sources, shadowed, dropped}` without loading an unloaded model |
 | `GET /v1/presets/{id_or_key}/resolve[?model=<id>]` | Convenience single-preset resolver (`id` first, fallback `external_key`; optional `model`, `system`, `system_override`, and `inline_media` query params) returning the same resolved shape without loading the model |
 | `GET /v1/presets/snapshots` | List managed disk prefix snapshots cached for presets (reads safetensors headers only) |
@@ -189,8 +192,8 @@ JSON/ZIP preset export/import), sampler `params`, optional `tags`, and sync/comp
   read-only; `"media"` added `2.0.448`, `"lens"` renamed to `"addon"` in
   `2.0.456`): server-derived semantic role from stored fields (`composition`
   -> `recipe`; `prepend`/`append` text -> `addon`; `system_media` only ->
-  `media`; params only -> `sampler`; `replace` content + params -> `bundle`;
-  `replace` content only -> `base`).
+  `media`; params only OR empty params carrying `"reset"` tag -> `sampler`;
+  `replace` content + params -> `bundle`; `replace` content only -> `base`).
 - **`channels`** (`list[str]`, read-only, `2.0.448+`): orthogonal channels
   populated on the row among `"text"`, `"media"`, `"params"`, `"tags"`.
 - **`namespace`** (`str | null`, read-only, `2.0.433+`, `/` delimiter added in
@@ -280,10 +283,12 @@ Admin config writes answer **409** when the server runs with
 `pipeline_peers`, `host`, `port` — editable in `heylook.toml` only) or a
 filesystem path in `MLXModelConfig.chat_template_source` (HTTP accepts only
 the keywords `auto`, `jinja`, `tokenizer_config`, `chat_template_json`; TOML
-paths remain valid). Both MLX and GGUF model configs accept per-model
-`thinking_budget_tokens` (`>= 1`) and `repetition_context_size` (`>= 1`)
-defaults (per-request effect, no reload required); `seed` and `system_prompt`
-are forbidden on model configs.
+paths remain valid). `MLXModelConfig` also accepts `image_max_tokens` (`2.0.552+`)
+for per-image vision budget defaults, and bundled creative chat-template variants
+stand at `17` structural variants across 5 families (`2.0.548+`). Both MLX and
+GGUF model configs accept per-model `thinking_budget_tokens` (`>= 1`) and
+`repetition_context_size` (`>= 1`) defaults (per-request effect, no reload
+required); `seed` and `system_prompt` are forbidden on model configs.
 
 ## Maintenance, auth, and observability
 

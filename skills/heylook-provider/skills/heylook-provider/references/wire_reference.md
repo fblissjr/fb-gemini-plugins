@@ -24,20 +24,23 @@ schema to confirm a bound.
   "top_p":                   0.95,  // 0.0 .. 1.0
   "top_k":                   40,    // >= 0
   "min_p":                   0.05,  // 0.0 .. 1.0
+  "top_n_sigma":             0.0,   // -1.0 .. 10.0 (0.0 off; -1.0 sentinel; pre-temp logit cutoff, lossless under drafting)
+  "xtc_probability":         0.0,   // 0.0 .. 1.0 (MLX deterministic reply-only SS_XTC; GGUF coin-flip XTC)
+  "xtc_threshold":           0.10,  // 0.0 .. 1.0 (> 0.5 disables exclusion)
   "repetition_penalty":      1.05,  // 0.1 .. 2.0
   "repetition_context_size": 64,    // >= 1
   "presence_penalty":        0.0,   // 0.0 .. 2.0
-  "loop_contrast":           0.0,   // 0.0 .. 2.0 (looped-transformer MLX models; disables speculative drafting while active)
-  "layer_contrast":          0.0,   // 0.0 .. 2.0 (non-looped MLX DoLa; passthrough inside <think>, disables speculative drafting while active)
+  "layer_contrast":          0.0,   // 0.0 .. 2.0 (4 native MLX families; passthrough inside <think>, disables speculative drafting while active)
   "seed":                    12345, // 0 .. 4294967294 (0xFFFFFFFE; 422 outside; stateless per-request mx.random.key on MLX 2.0.422+)
 
   // ending
   "stop_sequences":          ["\n\nUser:"],  // up to 16 strings, 1..256 chars each
 
   // thinking
-  "thinking":                true,  // or {"type": "enabled"|"disabled", "budget_tokens": N} (0 = explicit uncap sentinel)
+  "thinking":                true,  // or {"type": "enabled"|"disabled", "budget_tokens": N, "prefix": "..."} (0 = uncap; prefix <= 4096 chars)
+  "preserve_thinking":       true,  // optional tri-state bool controlling historical reasoning block replay
   "reasoning_effort":        "<a word from engine.thinking.depth.values>",
-  "thinking_loop_guard":     "standard", // "off" | "standard" | "strict" (MLX models with "thinking_loop_guard" capability)
+  "thinking_loop_guard":     "standard", // "off" | "standard" | "strict" (MLX models with "thinking_loop_guard" capability, incl. Muse 2.0.553+)
 
   // function tools (Anthropic's shape, gated on "tools" capability)
   "tools":                   [{ "name": "get_weather", "description": "...", "input_schema": { "type": "object", "properties": {} } }],
@@ -107,8 +110,15 @@ line/paragraph break or sentence boundary (guarding decimals, numbered lists,
 ellipses, inline backticks, abbreviations, and dotted code receivers) and falls
 back to a hard close once the count passes `budget_tokens` (the crossing token
 is still emitted, so a hard close follows `budget_tokens + 1` thinking tokens)
-while keeping MTP drafting active; budgets `< 32` and live `reasoning-end`
-remain immediate. MLX models advertising `"thinking_loop_guard"` also accept
+while keeping MTP drafting active (including MLX Muse recipient-channel models via multi-token channel-hop close `<|eom|><|start|>assistant to=user<|message|>` from `2.0.553+`); budgets `< 32` and live `reasoning-end`
+remain immediate. `thinking.prefix` (`2.0.551+`, optional string up to `4096` chars)
+pre-injects text inside the model's opening thought delimiter (`<|channel>thought\n`,
+` to=self<|message|>`, `<think>\n`) so generation begins mid-thought; omitting `type`
+implicitly enables thinking, `type: "disabled"` + `prefix` returns `422`, and
+non-thinking models, trailing assistant continuations, or `/v1/cache/warm` with
+`open_final_user_turn: true` return `400`. `preserve_thinking` (optional bool)
+controls whether prior turns' reasoning blocks are replayed into the rendered
+prompt. MLX models advertising `"thinking_loop_guard"` also accept
 `thinking_loop_guard` (`"off" | "standard" | "strict"`) to detect and break
 degenerate thinking-block repetition loops cleanly (reporting the break offset
 in `performance.decoding.thinking_loop_broken_at`). Gate on
@@ -191,6 +201,7 @@ sends, which are refused with a 422 that names the fix:
 | Sent | Answer |
 |---|---|
 | `logprobs`, `top_logprobs` | 422: removed |
+| `loop_contrast` | 422: retired (`2.0.551`); use `layer_contrast` (DoLa) on supported MLX models instead |
 | `vision_tokens` | 422: removed; cap pixels client-side and ask `image-plan` for the cost |
 | `sampler`, `preset`, `preset_id` | 422: named sampler bundles were removed and `/v1/messages` is stateless; send sampler fields directly or resolve stored `/v1/presets` via `POST /v1/presets/resolve` |
 | `steering` | 422: LLM activation steering was removed (`2.0.403`); TTS `prosody` on `/v1/audio/speech` is unaffected |
@@ -365,18 +376,39 @@ structuring governs cache hit rates:
 - **Explicit prefill warming (`POST /v1/cache/warm`, `v2.0.347+`)**: prefills a
   prefix off the critical path without generating tokens. Request fields:
   `model`, optional `system` (string or blocks), `messages` (may be `[]` with
-  `system` to warm `[system + system_media]` once before Turn 1), `thinking`,
-  `reasoning_effort`, `tools`, `tool_choice`, and `open_final_user_turn` (bool,
-  default `false`). Setting `open_final_user_turn: true` on a trailing user
-  message carrying pending media (image or video burst) omits the turn closer
-  and generation prompt so recurrent/DeltaNet caches checkpoint right after
-  `<|vision_end|>` — letting a real-time app overlap visual prefill on Metal
-  with concurrent ANE STT, then append the transcript on `/v1/messages` as a
-  tiny pure-text suffix restore. Returns `{status: "warmed"|"aborted", model,
-  request_id, prompt_tokens, cached_tokens, processed_tokens, outcome,
-  vision_cached_images, vision_total_images, elapsed_ms, open_final_user_turn}`.
-  Exact cached prefixes return immediately with `processed_tokens: 0`; send a
-  fresh `X-Request-ID` and cancel via `DELETE /v1/requests/{id}`.
+  `system` to warm `[system + system_media]` once before Turn 1), `thinking`
+  (incl. `thinking.prefix` on `2.0.551+`; `400` when combined with
+  `open_final_user_turn: true`), `reasoning_effort`, `preserve_thinking`, `tools`,
+  `tool_choice`, and `open_final_user_turn` (bool, default `false`). Setting
+  `open_final_user_turn: true` on a trailing user message carrying pending media
+  (image or video burst) omits the turn closer and generation prompt so
+  recurrent/DeltaNet caches checkpoint right after `<|vision_end|>` — letting a
+  real-time app overlap visual prefill on Metal with concurrent ANE STT, then
+  append the transcript on `/v1/messages` as a tiny pure-text suffix restore.
+  Returns `{status: "warmed"|"aborted", model, request_id, prompt_tokens,
+  cached_tokens, processed_tokens, outcome, vision_cached_images,
+  vision_total_images, elapsed_ms, open_final_user_turn}`. Exact cached prefixes
+  return immediately with `processed_tokens: 0`; send a fresh `X-Request-ID`
+  and cancel via `DELETE /v1/requests/{id}`.
+- **Shared-prefix multi-branch generation (`POST /v1/messages/branches`, `2.0.556+`–`2.0.557+`)**:
+  takes all `/v1/messages` fields plus `branches: [BranchArmParams, ...]` (`2..8`
+  arms) on MLX models advertising `"shared_prefix_batch"` (`400` on GGUF or
+  `layer_contrast > 0`; `422` outside `2..8` arms or forbidden per-arm fields).
+  `BranchArmParams` (`extra="forbid"`) overrides post-prefill sampler controls
+  only: `max_tokens`, `temperature`, `top_p`, `top_k`, `min_p`, `top_n_sigma`,
+  `xtc_probability`, `xtc_threshold`, `repetition_penalty`,
+  `repetition_context_size`, `presence_penalty`, `seed`, `stop_sequences`.
+  Prefills the shared prompt once at `B=1` (reusing `PrefixCacheStore` and
+  `VisionFeatureCache`), forks state via `fork_cache(..., consume_donor=True)`
+  (`ForkedPrefixKVCache` + zero-copy 2-kernel Metal cascade when
+  `(B - 1) * P_eff >= SHARED_PREFIX_MIN_SAVED_KV_TOKENS`, default `4096`;
+  disable via `HEYLOOK_SHARED_PREFIX_SDPA=0`), and decodes lockstep
+  `(B_active, 1)` steps with active-row compaction on early EOS. Non-streaming
+  returns `{id, type: "message_branches", model, branches: [...], usage,
+  performance}`; streaming (`stream: true`) multiplexes Anthropic SSE frames
+  tagged with `branch_index: 0..B-1` and ends with `event: branches_stop`
+  carrying aggregate `usage` and `performance`. Cancel all arms via
+  `DELETE /v1/requests/{request_id}`.
 - **Next-turn/agent-step checkpoints & mid-prefill abort retention (`v2.0.422+`)**:
   on hybrid recurrent models (Qwen3.5, Qwen4), MLX probes one synthetic next
   user turn (and next agent step on tool tails) to snapshot automatic
@@ -528,7 +560,7 @@ not apply is `null` in both modes.
 | `peak_memory_gb` | MLX only: generation on gguf runs in a subprocess that does not report it |
 | `cache` | `{prompt_tokens, cached_tokens, processed_tokens, outcome, cause, reason, vision_cached_images, vision_total_images, vision_feature_hits?, vision_prefix_skipped?}`; `outcome` is `reused`, `miss` or `ineligible`; `vision_feature_hits` and `vision_prefix_skipped` (`v2.0.510+`) split ViT feature-cache hits from prefix-restored vision skips on `b1_runner`; see Multi-turn history and prompt caching for `cause` values |
 | `speculative` | When a drafter ran: `{drafted, accepted, emitted, acceptance_rate, draft_share, rounds?, block_size?, tokens_per_round?, rounds_per_second?, hit_cap_rate?}` (round/efficiency fields `v2.0.510+`; running totals preserved on aborted MLX runs `v2.0.495+`); the two rates are different quantities. MLX drafts too (a sibling drafter folder, nested `<model>/mtp/`, quantized `*-MTP-<quant>` folder since `v2.0.269`, built-in MTP head, or opt-in `DFlash` / causal or bidirectional SWA `DFlash2` / `gemma4_dspark` on `b1_runner` since `v2.0.421`): MLX `b1_runner` (`kind == "mtp"` and `kind == "dflash"`) reports full `drafted`, `accepted`, `emitted`, `acceptance_rate`, and `draft_share` (matching gguf). Unsupported drafter architectures fail closed at load rather than falling back silently. On MLX `b1_runner`, both `kind == "mtp"` and `kind == "dflash"` persist stateful drafter KV in `PrefixCacheStore` / `/v1/cache/warm` and support `presence_penalty`, `repetition_penalty`, `thinking.budget_tokens`, and non-greedy sampling via Sun et al. lossless block verification (`v2.0.421+`; `Qwen4-35B-A3B` keeps fused-MoE MTP as default while supporting `DFlash2` opt-in). Logit bias, `layer_contrast`/`loop_contrast`, `pipeline_parallel` (`v2.0.497+`), and prompts exceeding `draft_max_context` (`v2.0.246`) run undrafted and carry no `performance.speculative` |
-| `decoding` | When decoding modifiers, loop guard, or draft blockers applied (`v2.0.340+`): `{layer_contrast, layer_contrast_ref_layer, loop_contrast, draft_blocked, thinking_loop_guard, thinking_loop_broken_at}` (`draft_blocked`: `"layer_contrast" | "loop_contrast" | "logits_processor" | "max_context" | "pipeline_parallel"`; `thinking_loop_guard`: `"off" | "standard" | "strict"`; `thinking_loop_broken_at`: token index when the guard broke a thinking loop, else absent/`null`) |
+| `decoding` | When decoding modifiers, loop guard, or draft blockers applied (`v2.0.340+`): `{layer_contrast, layer_contrast_ref_layer, draft_blocked, thinking_loop_guard, thinking_loop_broken_at}` (`draft_blocked`: `"layer_contrast" | "logits_processor" | "max_context" | "pipeline_parallel"`; `thinking_loop_guard`: `"off" | "standard" | "strict"`; `thinking_loop_broken_at`: token index when the guard broke a thinking loop, else absent/`null`; `loop_contrast` retired `2.0.551`) |
 | `sampling` | Effective sampling receipt (`v2.0.458+`): `{values, sources, dropped?}` produced by the shared cascade on both MLX and gguf. `values` holds the decode settings actually used; `sources` maps each key to its winning cascade layer (`"default" | "vendor" | "model" | "request"`); optional `dropped` (`[{key, source, reason}]`) lists non-fatal cascade skips of stored defaults with short enum `reason` (`"thinking_disabled" | "unsupported_depth" | "unsupported_capability"`, `v2.0.459+`; explicit invalid request controls still return HTTP 400) |
 
 Time to first token is not returned in either mode. On a stream, time the
@@ -731,10 +763,12 @@ reported `stop_sequence`. It is indistinguishable from budget exhaustion:
                     "budget": { "enforced", "reason" }, "template": "..." },
       "vision":   { "supports_system_media": true, "supports_video": true,
                     "patch_align_px": 32, "min_pixels": 65536, "max_pixels": 16777216,
-                    "native_grid_px": 768, "temporal_patch_size": 2, "max_soft_tokens": null },
+                    "native_grid_px": 768, "temporal_patch_size": 2, "max_soft_tokens": null,
+                    "supported_soft_tokens": null },
       "image":    null,
       "speculative": { "drafter", "type", "in_force", "drafter_backend", "block_size" },
-      "decoding": { "mode": { "value": "autoregressive" }, "request_fields": { "value": null } },
+      "decoding": { "mode": { "value": "autoregressive" }, "request_fields": { "value": null },
+                    "min_branch_batch_size": { "value": 2 } },
       "health_warnings": [],
       "embedding": null,
       "audio": null
@@ -746,7 +780,10 @@ author's description. Gate on the former. Chat capabilities are `chat`,
 `vision`, `system_media`, `video` (MLX video-capable checkpoints only), `audio`
 (gguf only), `tools`, `thinking` (a switch detected in the template in force),
 `reasoning_effort` (a detected depth control), `thinking_budget`,
-`thinking_loop_guard`, `loop_contrast`, and `layer_contrast`.
+`thinking_loop_guard`, `shared_prefix_batch` (`2.0.556+`, MLX multi-branch
+`/v1/messages/branches`), and `layer_contrast` (`2.0.551+`: 4 native MLX
+families — `qwen4*`, `qwen3_5*`, `gemma4*`, `muse_glimmer*`; `Muse`
+`output_multiplier` fixed; `loop_contrast` retired `2.0.551`).
 An embedding model's row lists `embedding` plus its input modalities (`text`,
 `image`, `audio`, `video`) and no `chat`; its `engine.embedding` is the object
 `embeddings.md` describes (with `engine.runtime.value == "coreai-ane"` and
@@ -776,19 +813,24 @@ What a client gates on:
 - `engine.thinking.depth.values`: the `reasoning_effort` vocabulary.
 - `engine.vision`: derived vision geometry on MLX and GGUF vision models
   (`supports_system_media`, `supports_video`, `patch_align_px`, `min_pixels`,
-  `max_pixels`, `native_grid_px`, `temporal_patch_size`, `max_soft_tokens`).
-  Snap client-side crops/webcam frames to `patch_align_px` and `>= min_pixels`
-  to hit MLX's zero-resample fast path, and pad zero-MP4 video frame bursts to
-  multiples of `temporal_patch_size`.
+  `max_pixels`, `native_grid_px`, `temporal_patch_size`, `max_soft_tokens`,
+  `supported_soft_tokens`). On Gemma 4, `supported_soft_tokens` lists discrete
+  tiers `[70, 140, 280, 560, 1120]` (`MLXModelConfig.image_max_tokens` caps
+  per-image budgets; `2.0.552+`). Snap client-side crops/webcam frames to
+  `patch_align_px` and `>= min_pixels` to hit MLX's zero-resample fast path
+  (incl. Muse/Mistral zero-resample short-circuits from `2.0.552+`), and pad
+  zero-MP4 video frame bursts to multiples of `temporal_patch_size`.
 - `engine.settings.metal_keep_alive`: bounded post-activity Metal residency
   keep-alive seconds on both MLX (`HEYLOOK_MLX_METAL_KEEP_ALIVE_S`, default
   `120`) and gguf.
 - `engine.decoding`: `mode.value` (`"autoregressive"`; text diffusion retired in
   `2.0.527`), `request_fields.value` (the request fields this engine path reads;
   null means every sampler field — hide a control whose field is not listed),
-  `continue_final_message`, and on MLX `runner.value` (`"b1_runner"`),
-  `model_backend`, `mlx_build`, `sdpa_window_size`, `sdpa_d512`, `kernels`
-  (`2.0.510+`), plus optional `prefix_snapshot` and distributed `pipeline`.
+  `continue_final_message`, `min_branch_batch_size` (`2` on
+  `"shared_prefix_batch"` MLX models from `2.0.556+`; `not_applicable` on GGUF),
+  and on MLX `runner.value` (`"b1_runner"`), `model_backend`, `mlx_build`,
+  `sdpa_window_size`, `sdpa_d512`, `kernels` (`2.0.510+`), plus optional
+  `prefix_snapshot` and distributed `pipeline`.
 - `engine.cache`: prompt-cache profile as Facts. On MLX: `reuse_mode`
   (`"cow_prefix"`, `"cow_prefix_recurrent"`, or `"uncached"` when a custom cache
   topology cannot be snapshotted), `image_reuse` (`true` on cached `b1_runner`
