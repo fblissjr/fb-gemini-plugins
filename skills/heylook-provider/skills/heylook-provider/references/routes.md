@@ -94,12 +94,17 @@ chat page uses it.
   `xtc_probability`, `xtc_threshold`, `max_tokens`, `repetition_penalty`,
   `repetition_context_size`, `presence_penalty`, `layer_contrast`,
   `enable_thinking`, `reasoning_effort`, `preserve_thinking`,
-  `thinking_loop_guard`, `seed` and `thinking_budget_tokens` (`loop_contrast`
-  retired `2.0.551`), plus `model` in `overrides`. Anything else is **dropped silently**, so `{"thinking": false}`
+  `thinking_loop_guard`, `seed`, `thinking_budget_tokens` and `thinking_prefix`
+  (`2.0.564+`, the text that opens the model's thinking; `loop_contrast` retired
+  `2.0.551`), plus `model` in `overrides`. Anything else is **dropped silently**, so `{"thinking": false}`
   in `overrides` leaves thinking at the model's default. So is a key the model
   lacks the capability for (`enable_thinking` needs `thinking`,
   `reasoning_effort` needs `reasoning_effort`, `thinking_budget_tokens` needs
-  `thinking_budget`, `thinking_loop_guard` needs `thinking_loop_guard`).
+  `thinking_budget`, `thinking_loop_guard` needs `thinking_loop_guard`,
+  `thinking_prefix` needs `thinking`). A stored `thinking_prefix` is also left
+  off on `continue`, on a prompt ending in an assistant turn, and whenever
+  thinking resolves off (explicit off, an off depth, or the model's default),
+  where the engines would refuse it; it stays stored.
 - **One extra event, always last.** The stream is the `/v1/messages` grammar
   plus `event: heylook_saved`, carrying `end_reason`
   (`complete`, `aborted` or `error`), the stored rows this run wrote in
@@ -221,11 +226,13 @@ integration workflow:
    recipe `composition` and chains presets left-to-right (caller `params` win
    last, optional `system` enters first, optional `system_override` replaces
    final prompt text, `inline_media: false` keeps compact blob URL refs),
-   translates `enable_thinking` and `thinking_budget_tokens` into Anthropic's
-   `thinking` object (preserving `budget_tokens: 0` as the explicit uncap
-   sentinel), and statically filters unsupported capabilities (`thinking`,
+   translates `enable_thinking`, `thinking_budget_tokens` and `thinking_prefix`
+   (`2.0.564+`) into Anthropic's `thinking` object (`type`, `budget_tokens`,
+   `prefix`; preserving `budget_tokens: 0` as the explicit uncap sentinel; a
+   prefix is dropped with `thinking is disabled` when thinking resolves off),
+   and statically filters unsupported capabilities (`thinking`,
    `thinking_budget`, `reasoning_effort` including `off_rejects_depth`,
-   MLX-only `loop_contrast`/`layer_contrast`, and non-vision `system_media`)
+   MLX-only `layer_contrast`, and non-vision `system_media`)
    **without loading an unloaded model**. Inspect `system_media_placement`
    (`2.0.438+`):
    - `"native"`: `system_media` is already placed in `messages_payload["system"]`.

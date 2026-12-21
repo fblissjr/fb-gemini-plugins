@@ -4,6 +4,14 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.16] - 2026-12-21
+
+### Fixed
+
+- **`heylook-provider` (`v0.30.18` -> `v0.30.19`, verified against `heylookitsanllm 2.0.564`)**: `2.0.559`–`2.0.562` changed no `/v1` behaviour (model importer, frontend, docs).
+  - `loop_contrast` is ignored like any unknown field since `heylookitsanllm 2.0.563`, no longer a `422`: moved out of the refused lists in [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md) and [`references/wire_reference.md`](skills/heylook-provider/skills/heylook-provider/references/wire_reference.md), corrected in [`references/model_guidance.md`](skills/heylook-provider/skills/heylook-provider/references/model_guidance.md), and dropped from the preset-resolve capability filter in [`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md).
+  - `thinking_prefix` (`2.0.564`): presets and conversations store the thinking opener; `/v1/presets/resolve` emits it as `messages_payload.thinking.prefix` (dropped with `thinking is disabled` when thinking resolves off), and the conversation generate route sends it only on a fresh reply that thinks. The stream does not repeat the prefix.
+
 ## [0.43.15] - 2026-12-20
 
 ### Changed

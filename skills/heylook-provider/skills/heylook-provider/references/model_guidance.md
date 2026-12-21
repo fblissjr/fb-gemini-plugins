@@ -207,7 +207,8 @@ specific model families served by heylook.
   through `xhigh`, where `none` is in `engine.thinking.depth.off`) with no
   separate boolean `enable_thinking` switch (`client_recipes.md`, Thinking
   control).
-- **`loop_contrast` retired (`422` in `2.0.551`):** `loop_cd.py` was removed;
+- **`loop_contrast` retired (`2.0.551`):** `loop_cd.py` was removed. The field
+  answered `422` until `2.0.563` and is ignored like any unknown field since;
   use `layer_contrast` (DoLa) on supported native MLX families instead.
 
 ---

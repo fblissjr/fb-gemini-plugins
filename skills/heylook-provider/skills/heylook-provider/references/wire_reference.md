@@ -116,7 +116,10 @@ pre-injects text inside the model's opening thought delimiter (`<|channel>though
 ` to=self<|message|>`, `<think>\n`) so generation begins mid-thought; omitting `type`
 implicitly enables thinking, `type: "disabled"` + `prefix` returns `422`, and
 non-thinking models, trailing assistant continuations, or `/v1/cache/warm` with
-`open_final_user_turn: true` return `400`. `preserve_thinking` (optional bool)
+`open_final_user_turn: true` return `400`. The stream does not repeat the prefix:
+the first `thinking_delta` is the model's continuation of it. Presets and
+conversations store it as `thinking_prefix` (`2.0.564+`; see `routes.md`).
+`preserve_thinking` (optional bool)
 controls whether prior turns' reasoning blocks are replayed into the rendered
 prompt. MLX models advertising `"thinking_loop_guard"` also accept
 `thinking_loop_guard` (`"off" | "standard" | "strict"`) to detect and break
@@ -201,7 +204,6 @@ sends, which are refused with a 422 that names the fix:
 | Sent | Answer |
 |---|---|
 | `logprobs`, `top_logprobs` | 422: removed |
-| `loop_contrast` | 422: retired (`2.0.551`); use `layer_contrast` (DoLa) on supported MLX models instead |
 | `vision_tokens` | 422: removed; cap pixels client-side and ask `image-plan` for the cost |
 | `sampler`, `preset`, `preset_id` | 422: named sampler bundles were removed and `/v1/messages` is stateless; send sampler fields directly or resolve stored `/v1/presets` via `POST /v1/presets/resolve` |
 | `steering` | 422: LLM activation steering was removed (`2.0.403`); TTS `prosody` on `/v1/audio/speech` is unaffected |
@@ -210,6 +212,10 @@ sends, which are refused with a 422 that names the fix:
 | `enable_thinking` | 422: send `thinking` |
 | `max_new_tokens` | 422: send `max_tokens` |
 | `system_prompt` | 422: send `system` |
+
+`loop_contrast` (LoopCD, retired `2.0.551`) is no longer on this list: it answered
+422 from `2.0.551` through `2.0.562`, and since `2.0.563` it is dropped silently like
+any unknown field. Its replacement on supported MLX models is `layer_contrast` (DoLa).
 | `chat_template_kwargs` | 422: send `thinking` and `reasoning_effort` |
 | `stream_options`, `include_performance` | ignored: removed, and nothing reads them |
 
