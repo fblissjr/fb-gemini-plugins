@@ -117,10 +117,13 @@ remain immediate. `thinking.prefix` (`2.0.551+`, optional string up to `4096` ch
 pre-injects text inside the model's opening thought delimiter (`<|channel>thought\n`,
 ` to=self<|message|>`, `<think>\n`) so generation begins mid-thought; omitting `type`
 implicitly enables thinking, `type: "disabled"` + `prefix` returns `422`, and
-non-thinking models, trailing assistant continuations, or `/v1/cache/warm` with
-`open_final_user_turn: true` return `400`. The stream does not repeat the prefix:
-the first `thinking_delta` is the model's continuation of it. Presets and
-conversations store it as `thinking_prefix` (`2.0.564+`; see `routes.md`).
+non-thinking models, trailing assistant continuations, `/v1/cache/warm` with
+`open_final_user_turn: true`, or a `reasoning_effort` that turns the model's
+thinking off (`2.0.565+`; both engines run one shared check) return `400`.
+The stream does not repeat the prefix: the first `thinking_delta` is the model's
+continuation of it. To warm the cache for a request that carries a prefix, send
+the same `thinking.prefix` to `/v1/cache/warm`. Presets and conversations store
+it as `thinking_prefix` (`2.0.564+`; see `routes.md`).
 `preserve_thinking` (optional bool)
 controls whether prior turns' reasoning blocks are replayed into the rendered
 prompt. MLX models advertising `"thinking_loop_guard"` also accept
@@ -214,10 +217,7 @@ sends, which are refused with a 422 that names the fix:
 | `enable_thinking` | 422: send `thinking` |
 | `max_new_tokens` | 422: send `max_tokens` |
 | `system_prompt` | 422: send `system` |
-
-`loop_contrast` (LoopCD, retired `2.0.551`) is no longer on this list: it answered
-422 from `2.0.551` through `2.0.562`, and since `2.0.563` it is dropped silently like
-any unknown field. Its replacement on supported MLX models is `layer_contrast` (DoLa).
+| `loop_contrast` | 422: retired (`2.0.551`); use `layer_contrast` (DoLa) on supported MLX models instead |
 | `chat_template_kwargs` | 422: send `thinking` and `reasoning_effort` |
 | `stream_options`, `include_performance` | ignored: removed, and nothing reads them |
 

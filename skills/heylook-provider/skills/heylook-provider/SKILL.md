@@ -2,7 +2,7 @@
 name: heylook-provider
 description: Wire an app to heylook (heylookitsanllm), a local Apple Silicon multimodal LLM, embedding, and audio server (MLX, gguf, CoreAI ANE) via /v1/messages, /v1/presets, /v1/cache/warm, /v1/embeddings, and /v1/audio/*. Use for runtime discovery, capability gating, samplers, thinking, caching, SSE, auth, errors, embeddings, or STT/TTS. Not for hosted Gemini APIs or working inside heylook.
 metadata:
-  verified_against: "heylookitsanllm 2.0.564"
+  verified_against: "heylookitsanllm 2.0.565"
 ---
 
 # heylook as an inference provider
@@ -58,14 +58,14 @@ Handle refusals anyway (MLX refuses non-user images except `system_media` and no
 <wire>
 Main route: `POST /v1/messages` (plus `POST /v1/messages/branches`; `/v1/chat/completions` is 404). Key deltas from Anthropic:
 - **`max_tokens` optional.**
-- **`thinking`:** bool or `{"type", "budget_tokens": N, "prefix": "..."}` (`budget_tokens: 0` uncaps; Muse channel-hop supported `2.0.553+`; 400 on MLX harmony; MLX `>= 32` closes in final 15%). `prefix` (`<= 4096` chars): `422` if `disabled`, `400` on non-thinking/continuations/warm open-turn. Also `preserve_thinking` and MLX `thinking_loop_guard` (`"off"|"standard"|"strict"`).
+- **`thinking`:** bool or `{"type", "budget_tokens": N, "prefix": "..."}` (`budget_tokens: 0` uncaps; Muse channel-hop supported `2.0.553+`; 400 on MLX harmony; MLX `>= 32` closes in final 15%). `prefix` (`<= 4096` chars): `422` if `disabled`, `400` on non-thinking, continuations, warm open-turn, or a `reasoning_effort` that turns thinking off (`2.0.565+`). Also `preserve_thinking` and MLX `thinking_loop_guard` (`"off"|"standard"|"strict"`).
 - **`reasoning_effort`:** use only `engine.thinking.depth.{values,default,off,unknown}`; never map generic scales (`400` on unoffered values or `thinking: false` + non-off under `off_rejects_depth`).
 - **Branches (`POST /v1/messages/branches`, `2.0.556+`):** prefill once on `"shared_prefix_batch"` MLX models, decode `2..8` arms (`BranchArmParams`, `extra="forbid"`; GGUF/`layer_contrast > 0` -> `400`). Streams tag `branch_index`, ending with `event: branches_stop`.
 - **Tools:** Anthropic function `tools`/`tool_choice`, `tool_use`/`input_json_delta`/`stop_reason: "tool_use"`, `tool_result` across MLX and GGUF (gate on `"tools"`, 400 if unsupported; no server-side tools).
 - **`response_format` removed (`422`):** no grammar decoding on `/v1/messages` (TTS `response_format: "pcm"|"wav"` unaffected).
 - **Thinking blocks:** no `signature`/`signature_delta`; join only `text` blocks.
 - **Usage & continuation:** `message_start.usage.input_tokens` is `0`; read `message_delta` (prompt = `input_tokens + cache_read_input_tokens`). Trailing assistant message is continued (thinking-only resumes thought).
-- **Refused (`422`) vs ignored:** `logprobs`, `top_logprobs`, `sampler`, `preset`, `preset_id`, `vision_tokens` (embeddings only), `steering`, `response_format` (TTS unaffected), `show_special_tokens: true`, and misspellings (`enable_thinking`, `max_new_tokens`, `system_prompt`, `chat_template_kwargs`) return `422`. Other unknown fields are ignored, including `loop_contrast` (LoopCD, retired `2.0.551`; `422` until `2.0.563`, ignored since).
+- **Refused (`422`) vs ignored:** `logprobs`, `top_logprobs`, `sampler`, `preset`, `preset_id`, `vision_tokens` (embeddings only), `steering`, `response_format` (TTS unaffected), `loop_contrast` (retired `2.0.551`; use `layer_contrast`; ignored only in `2.0.563`–`2.0.564`), `show_special_tokens: true`, and misspellings (`enable_thinking`, `max_new_tokens`, `system_prompt`, `chat_template_kwargs`) return `422`. Other unknown fields are ignored.
 - **System images & video:** `system` accepts `text`+`image` on `"system_media"` models. User turns accept `video` (`frames` <= 64 or `base64`/`url` <= 64 MiB) on `"video"` MLX models (400 on GGUF/non-video/non-user).
 - **Extensions:** `min_p`, `top_n_sigma`, `xtc_probability`/`xtc_threshold` (MLX reply-only `SS_XTC`; GGUF coin-flip), `repetition_penalty`, `repetition_context_size`, `presence_penalty`, `layer_contrast` (4 native MLX families), `seed` (`0..4294967294`), `cache_prompt: false`. Detail: `references/wire_reference.md`, `references/model_guidance.md`.
 </wire>

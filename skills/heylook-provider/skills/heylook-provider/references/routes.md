@@ -103,8 +103,12 @@ chat page uses it.
   `thinking_budget`, `thinking_loop_guard` needs `thinking_loop_guard`,
   `thinking_prefix` needs `thinking`). A stored `thinking_prefix` is also left
   off on `continue`, on a prompt ending in an assistant turn, and whenever
-  thinking resolves off (explicit off, an off depth, or the model's default),
-  where the engines would refuse it; it stays stored.
+  thinking resolves off (explicit off, an off depth, the model's default switch,
+  or a model default depth that is an off value — `heylook.toml`
+  `reasoning_effort`, else the template's default, `2.0.565+`), where the
+  engines would refuse it; it stays stored. When it is sent, the conversation
+  stream opens the reply's thinking with it and the saved row's `thinking`
+  starts with it (`2.0.565+`); `/v1/messages` still does not repeat a prefix.
 - **One extra event, always last.** The stream is the `/v1/messages` grammar
   plus `event: heylook_saved`, carrying `end_reason`
   (`complete`, `aborted` or `error`), the stored rows this run wrote in
@@ -229,7 +233,9 @@ integration workflow:
    translates `enable_thinking`, `thinking_budget_tokens` and `thinking_prefix`
    (`2.0.564+`) into Anthropic's `thinking` object (`type`, `budget_tokens`,
    `prefix`; preserving `budget_tokens: 0` as the explicit uncap sentinel; a
-   prefix is dropped with `thinking is disabled` when thinking resolves off),
+   prefix is dropped with `thinking is disabled` when the switch resolves off,
+   and with a depth reason when an off depth — the preset's own, or the model's
+   default since `2.0.565` — leaves thinking off),
    and statically filters unsupported capabilities (`thinking`,
    `thinking_budget`, `reasoning_effort` including `off_rejects_depth`,
    MLX-only `layer_contrast`, and non-vision `system_media`)

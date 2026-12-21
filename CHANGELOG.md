@@ -4,6 +4,15 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.17] - 2026-12-21
+
+### Fixed
+
+- **`heylook-provider` (`v0.30.19` -> `v0.30.20`, verified against `heylookitsanllm 2.0.565`)**:
+  - `loop_contrast` answers `422` again (retired `2.0.551`, ignored only in `2.0.563`–`2.0.564`; use `layer_contrast` instead): restored to the refused list in [`SKILL.md`](skills/heylook-provider/skills/heylook-provider/SKILL.md), [`references/wire_reference.md`](skills/heylook-provider/skills/heylook-provider/references/wire_reference.md) (fixing the broken table before `chat_template_kwargs` and `stream_options`), [`references/auth_and_discovery.md`](skills/heylook-provider/skills/heylook-provider/references/auth_and_discovery.md), and [`references/model_guidance.md`](skills/heylook-provider/skills/heylook-provider/references/model_guidance.md).
+  - `thinking.prefix` (`SKILL.md`, `references/wire_reference.md`): added `400` refusal when a `reasoning_effort` turns the model's thinking off (`2.0.565+`; shared check across both engines) and noted sending the same `thinking.prefix` to `/v1/cache/warm` to warm a prefixed request.
+  - Conversation generate & presets resolve ([`references/routes.md`](skills/heylook-provider/skills/heylook-provider/references/routes.md)): a stored `thinking_prefix` is also omitted when the model's default depth is an off value (`heylook.toml` `reasoning_effort`, else the template's default); when sent, the conversation stream opens the reply's thinking with it and the saved row's `thinking` starts with it (`/v1/messages` still does not repeat a prefix); preset resolve drops with `thinking is disabled` for switch-off and with a depth reason for an off depth (preset or model default).
+
 ## [0.43.16] - 2026-12-21
 
 ### Fixed
