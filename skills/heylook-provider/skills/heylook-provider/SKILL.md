@@ -1,147 +1,123 @@
 ---
 name: heylook-provider
-description: Wire an application to heylook (heylookitsanllm), a local multimodal LLM, embedding, and audio server on Apple Silicon serving MLX, gguf, and CoreAI ANE models over an Anthropic Messages-conformant /v1/messages endpoint plus /v1/presets/{sync,resolve}, /v1/cache/warm, /v1/embeddings, and /v1/audio/*. Use when adding heylook alongside Gemini, OpenAI or Anthropic, choosing between direct /v1/messages, server-first presets and the conversation store, wiring Anthropic tools, sending system images or user video bursts/clips, tuning thinking budgets/effort, samplers, prefix-scoped multimodal caching or /v1/cache/warm, configuring x-api-key/Bearer auth, debugging 400/401/403/404/409/422/429/503 errors, parsing SSE streams, cancelling requests or ending thinking early, computing multimodal embeddings (MLX, gguf, ANE), or running native STT (MLX/ANE) and streaming PCM16 TTS (cloning, instruct, prosody). Covers runtime model discovery, capability gating, model-family guidance (Qwen4, Gemma 4, Muse-Glimmer, Qwen3-TTS), Anthropic SDK vs raw HTTP, and patch-aligned image resize. Not for hosted Gemini APIs or working inside heylook itself.
+description: Wire an app to heylook (heylookitsanllm), a local Apple Silicon multimodal LLM, embedding, and audio server (MLX, gguf, CoreAI ANE) via /v1/messages, /v1/presets, /v1/cache/warm, /v1/embeddings, and /v1/audio/*. Use for runtime discovery, capability gating, samplers, thinking, caching, SSE, auth, errors, embeddings, or STT/TTS. Not for hosted Gemini APIs or working inside heylook.
 metadata:
   verified_against: "heylookitsanllm 2.0.564"
 ---
 
 # heylook as an inference provider
 
-Local inference server on Apple Silicon: MLX (native pure-MLX `models/` + `_primitives/` `b1_runner`, optional `mlx-lm` text fallback; zero `mlx-vlm` from `2.0.527+`), gguf (`llama-server` subprocesses), and non-evicting sidecars (`mlx-audio` STT/TTS; `coreai-ane` ANE speech & `EmbeddingGemma 2`). Default base `http://localhost:8000`.
+Local Apple Silicon inference server: MLX (native pure-MLX `models/` + `_primitives/` `b1_runner`; zero `mlx-vlm` from `2.0.527+`), gguf (`llama-server`), and non-evicting sidecars (`mlx-audio` STT/TTS; `coreai-ane` ANE speech & `EmbeddingGemma 2`). Default base: `http://localhost:8000`.
 
-`POST /v1/messages` conforms to Anthropic's Messages API (typed content blocks, top-level `system`, `stop_sequences`, Messages SSE grammar with `ping` keepalives and no `[DONE]`), so Anthropic habits mostly transfer. What differs follows from the server being **local and single-user**: model ids belong to the install, capabilities vary per model, images are resized by you, unset sampler fields use the model's own cascade, and a busy server queues rather than scales.
-
-This file states behaviour as of `metadata.verified_against`; check `server_version` on `/v1/capabilities` if targeting a different build.
+`<plugin-root>` is `<HOME>/.gemini/config/plugins/heylook-provider` (installed) or `skills/heylook-provider` (repo checkout). Behaviour reflects `metadata.verified_against`; check `server_version` on `/v1/capabilities`.
 
 <done>
-Each line points to the section that states the rule; never weaken a pointer into a second copy.
-
-- Model ids resolved at runtime, never literal in source, and always sent. → `<discovery>`
-- Features gated on `capabilities` and `engine`, **plus** handling 400, in-band `invalid_request_error`, and the silent gguf case. → `<discovery>`
-- Unset sampler fields omitted for cascade defaults (incl. per-model `thinking_budget_tokens` & `repetition_context_size`, with `budget_tokens: 0` uncap); presets resolved via `POST /v1/presets/resolve` and synced via `POST /v1/presets/sync`; conversation store distinguished from `/v1/messages`. → `<parameters>`
-- Prompt caching kept warm via top-level `system` (including `system_media` images), replayed assistant `thinking` blocks, stable `reasoning_effort`, prefix-scoped multimodal caching (`vision_cached_images`), and optional `POST /v1/cache/warm`. → `<caching>`
-- Images downscaled client-side (patch-aligned to `engine.vision.patch_align_px` when known) before the request is built. → `<image_resize>`
-- `401` (`auth_required`), `403` (Host check or `csrf_rejected`), and `503` (`model_overloaded` backoff vs `auth_misconfigured` hard error) handled distinctly; in-band `error` events end `/v1/messages` streams and never render as assistant output. → `<status_codes>`
-- Optional access key (`x-api-key` or `Authorization: Bearer`), always-on `Origin`/`Sec-Fetch-Site` rules, fresh per-request `X-Request-ID`, and explicit `DELETE` on non-streaming cancel honoured. → `<operations>`
-- Telemetry null-checked, with `generation_duration_ms` as the throughput denominator. → `<operations>`
+- Model ids resolved at runtime, never literal, and always sent. → `<discovery>`
+- Features gated on `capabilities` and `engine`, plus 400 / in-band `invalid_request_error` / silent gguf handling. → `<discovery>`
+- Unset sampler fields omitted for cascade defaults (`budget_tokens: 0` uncaps); presets synced/resolved via `/v1/presets/{sync,resolve}`; conversation store kept distinct from `/v1/messages`. → `<parameters>`
+- Prompt caching kept warm via top-level `system` (+ `system_media`), replayed `thinking`, stable `reasoning_effort`, prefix-scoped media caching, and optional `POST /v1/cache/warm`. → `<caching>`
+- Images downscaled client-side (snapped to `engine.vision.patch_align_px`) before sending. → `<image_resize>`
+- `401`, `403` (Host vs `csrf_rejected`), and `503` (`model_overloaded` backoff vs `auth_misconfigured` fail-fast) handled distinctly; in-band `error` ends streams immediately. → `<status_codes>`
+- Optional access key, always-on `Origin`/`Sec-Fetch-Site` guards, fresh per-request `X-Request-ID`, and `DELETE` on non-streaming cancel. → `<operations>`
+- Telemetry null-checked; throughput denominator is `generation_duration_ms`. → `<operations>`
 </done>
 
 <discovery>
-Model ids are **install-local**. The registry is override-only: any model under a scanned folder is served with derived defaults, so an id that worked on one machine is a 400 on another. There is no default model: a request without `model` is a 400 listing the ids.
-
-Query the live server before writing client code; if it is down, ask the user to start it rather than guessing ids:
+Model ids are **install-local** (override-only registry; no default model). Query the live server before writing client code; if down, ask the user to start it:
 
 ```bash
 curl -s localhost:8000/v1/models        # add -H "x-api-key: $HEYLOOK_API_KEY" when gated
-curl -s localhost:8000/v1/capabilities  # server version, Metal device, endpoints/features
-python3 "${CLAUDE_SKILL_DIR:-skills/heylook-provider/skills/heylook-provider}/scripts/probe.py" --base http://localhost:8000 --need vision
+curl -s localhost:8000/v1/capabilities
+python3 "<plugin-root>/skills/heylook-provider/scripts/probe.py" --base http://localhost:8000 --need vision
 ```
 
-`probe.py` automatically sends `--api-key`, `HEYLOOK_API_KEY`, or a mode-`0600` `<HOME>/.heylook/api_key` (`$HEYLOOK_API_KEY_FILE`). It exits `0` when matched, `2` when no model meets `--need` (including an empty roster), and `1` when unreadable (`401` = access gate or proxy requires a key; `403` = heylook Host check; `503 auth_misconfigured` = bad key-file permissions).
+`probe.py` checks `--api-key`, `HEYLOOK_API_KEY`, or mode-`0600` `<HOME>/.heylook/api_key` (`$HEYLOOK_API_KEY_FILE`). Exits `0` matched, `2` unmet need, `1` unreadable (`401`/`403`/`503 auth_misconfigured`).
 
-**Gate features on `capabilities`, not `modalities`.** Filter chat selectors on `chat`: embedding models advertise `embedding` (`POST /v1/embeddings`, `references/embeddings.md`) and audio models advertise `stt` or `tts` (`tts_streaming`/`voice_cloning`/`tts_instruct`/`tts_prosody`, `references/audio.md`), with **no `chat`** (400 on `/v1/messages`). MLX chat models strip audio towers at load (audio blocks on MLX `/v1/messages` = 400; gguf serves them with a projector). Gate tools on `"tools"`, system images on `"system_media"`, and user video bursts/clips on `"video"`.
+**Gate on `capabilities`, not `modalities`.** Filter chat selectors on `chat`; embeddings advertise `embedding` (`references/embeddings.md`) and audio advertises `stt`/`tts` (`references/audio.md`) with **no `chat`** (400 on `/v1/messages`). MLX chat models strip audio towers at load (audio blocks = 400; gguf serves them with a projector). Gate tools on `"tools"`, system images on `"system_media"`, video bursts/clips on `"video"`.
 
-Read finer controls from `engine` (`{value, provenance, source}` facts read at `.value`; `thinking`, `vision`, `embedding`, `audio` are plain objects; full shape in `references/wire_reference.md`):
+Read finer controls from `engine` (`{value, provenance, source}` facts at `.value`; `thinking`, `vision`, `embedding`, `audio` are plain objects; full schema in `references/auth_and_discovery.md`):
+- `runtime.value` (`mlx`, `llama.cpp`, `mlx-audio`, `coreai-ane`), `context.length.value`, `settings.metal_keep_alive` (default `120` s), `health_warnings`, `template.{prefix_stable,caps}`.
+- `thinking` (`switch`, `depth.{values,aliases,default,off,changes_prefix,unknown}`, `budget`), `vision` (`supports_system_media`, `supports_video`, `patch_align_px`, `min_pixels`, `max_pixels`, `native_grid_px`, `temporal_patch_size`, `max_soft_tokens`, `supported_soft_tokens`).
+- `decoding` (`mode`, `request_fields`, `continue_final_message`, `min_branch_batch_size`, MLX `runner: "b1_runner"`), `cache` (`reuse_mode`, `image_reuse`, `memory_budget_bytes`, `vision_cache_budget_bytes`, `warm_open_user_turn`).
+- `embedding` (`modalities`, `dimensions`, `prompts`, `video_windows`, `audio_windows`, `vision_tokens`, `limits`, `compute: "ane"`), `audio` (`kind`, `architecture`, `compute: "ane"`, `sample_rate`, voices, `supports_prosody`, `prosody_axes`, `limits`).
 
-- `engine.runtime.value`: `mlx` (`2.0.527+`; older servers emitted `mlx-vlm`), `llama.cpp`, `mlx-audio`, or `coreai-ane`.
-- `engine.context.length.value`: context window ceiling.
-- `engine.thinking`: `switch`, `depth` (`values`, `aliases`, `default`, `off`, `changes_prefix`, `unknown`), and `budget`.
-- `engine.vision`: `supports_system_media`, `supports_video`, `patch_align_px`, `min_pixels`, `max_pixels`, `native_grid_px`, `temporal_patch_size`, `max_soft_tokens`, `supported_soft_tokens` (e.g. `[70, 140, 280, 560, 1120]` on Gemma 4).
-- `engine.decoding`: `mode` (`autoregressive`), `request_fields`, `continue_final_message`, `min_branch_batch_size` (`2` on `"shared_prefix_batch"` MLX models; `not_applicable` on GGUF), and loaded MLX `runner` (`"b1_runner"`, plus `model_backend`, `kernels`, `mlx_build`).
-- `engine.cache`: `reuse_mode` (`"cow_prefix"` | `"cow_prefix_recurrent"` | `"uncached"` on `b1_runner`), `image_reuse`, `memory_budget_bytes`, `vision_cache_budget_bytes`, `warm_open_user_turn`.
-- `engine.health_warnings`: optional metadata-only checkpoint advisories (e.g. `high_default_reasoning_effort`).
-- `engine.settings.metal_keep_alive`: post-activity Metal keep-alive seconds (default `120`).
-- `engine.template.prefix_stable` and `engine.template.caps` (`chat_template_caps` on loaded gguf; `not_applicable` on MLX).
-- `engine.embedding`: `modalities`, `dimensions`, `prompts`, `video_windows`, `audio_windows`, `vision_tokens`, `limits`, `compute: "ane"` (`coreai-ane`).
-- `engine.audio`: `kind`, `architecture`, `compute: "ane"`, `sample_rate`, `voices`/`builtin_voices`/`registered_voices`, `speaker_encoder_source`, `supports_prosody`, `prosody_axes`, runtime-bound flags, `limits`.
-
-Handle refusals anyway: MLX refuses non-user images (except `system` on `system_media` templates) and video on non-video/non-user turns (400), `heylook.toml` `capabilities` overrides are honoured verbatim, and gguf forwards to `llama-server` (400 / `invalid_request_error`, or silent 200 ignoring media). Refusals arrive as HTTP 400 non-streaming or in-band `event: error` (`invalid_request_error`) on streams. `GET /openapi.json` outranks all prose.
+Handle refusals anyway (MLX refuses non-user images except `system_media` and non-user/non-video video; `heylook.toml` `capabilities` overrides are verbatim; gguf forwards to `llama-server` and can silently return 200 ignoring media). `GET /openapi.json` outranks all prose.
 </discovery>
 
 <parameters>
-Choose your integration surface and parameter spellings deliberately:
-
 | Surface | System prompt | Sampler & thinking keys | History / media ownership |
 |---|---|---|---|
-| **Direct `POST /v1/messages`** | Top-level `system` string or `TextBlock\|ImageBlock` list (`system_prompt` = 422) | Wire names: `thinking` (bool or `{type, budget_tokens}`), `reasoning_effort`, `max_tokens`, etc. | Client owns turns and media; stateless |
-| **Presets `/v1/presets` -> `/v1/messages`** | `system_prompt` (`replace\|prepend\|append`), `system_media`, & `composition` recipes -> `system` (or Turn 1 on `"first_user"`) | `POST /v1/presets/resolve` (or `GET .../resolve?model=`) returns filtered `messages_payload` + `resolved_*` without loading | Stateless `/v1/messages` (`preset`/`preset_id`/`sampler` = 422); `POST /v1/presets/sync` (`external_key`, 3-way `auto_update`, `composition`) |
-| **Conversation Store `/v1/conversations`** | `system_prompt` + `system_media` (auto-hoisted to Turn 1 on vision models without native `system_media`) | Store names (`enable_thinking`, `thinking_budget_tokens`): `params` 422-validated; `overrides` drops bad keys | SQLite (WAL) store + immutable `/media/{id}` (`Range`) & `/system-media/{id}` blobs + `applied_preset_ids` |
+| **Direct `POST /v1/messages`** | Top-level `system` string or `TextBlock\|ImageBlock` list (`system_prompt` = 422) | `thinking` (bool or `{type, budget_tokens}`), `reasoning_effort`, `max_tokens` | Client owns turns & media; stateless |
+| **Presets `/v1/presets` -> `/v1/messages`** | `system_prompt` (`replace\|prepend\|append`), `system_media`, `composition` -> `system` (or Turn 1 on `"first_user"`) | `POST /v1/presets/resolve` (or `GET .../resolve?model=`) returns filtered `messages_payload` without loading | Stateless `/v1/messages` (`preset`/`preset_id`/`sampler` = 422); `POST /v1/presets/sync` (`external_key`, `auto_update`) |
+| **Conversation Store `/v1/conversations`** | `system_prompt` + `system_media` (auto-hoisted to Turn 1 without native `system_media`) | Store names (`enable_thinking`, `thinking_budget_tokens`): `params` 422-validated; `overrides` drops bad keys | SQLite WAL + `/media/{id}` (`Range`) & `/system-media/{id}` + detached runs (`409 generation_in_progress`) |
 
-1. **4-layer sampler cascade (omit unset fields).** `GLOBAL_SAMPLER_FLOOR` (`temp: 1.0`, `top_p: 0.95`, `max_tokens: 16384`, penalties/top_k off) -> vendor metadata (`generation_config.json` / GGUF `general.sampling.*`) -> `model.heylook.toml` / `heylook.toml` (incl. `thinking_budget_tokens >= 1`, `repetition_context_size >= 1`; `seed`/`system_prompt` forbidden) -> request. Read `sampler_defaults`/`sampler_sources` on `/v1/models`; never hardcode `max_tokens`.
-2. **Server-first presets (`references/routes.md`, `references/client_recipes.md`).** `preset`/`preset_id`/`sampler` on `/v1/messages` -> `422`. `GET /v1/presets/schema` publishes bounds + structured `help` (`VALID_HELP_BADGES`). Presets carry `description` (`v9`), `tags`, derived `kind` (`"reset"` tag -> `"sampler"`), `channels`, `namespace`, and optional `composition`. Sync via `POST /v1/presets/sync` (`auto_update`); resolve without loading via `POST /v1/presets/resolve` (`inline_media: false` keeps URL refs). On `"first_user"`, prepend `resolved_system_media` to Turn 1 user content.
-3. **Conversation Store (`/v1/conversations/{id}/generate`).** Server builds prompts, persists turns, and runs detached generations that **outlive disconnect** (`GET` reports `generating`; stop via `DELETE .../generate`; one run per conversation = `409 generation_in_progress`).
-4. **Anthropic SDK vs. raw HTTP (`httpx`/`fetch`).** Set `base_url` to origin (`http://localhost:8000`, no `/v1`) and pass `api_key` (or `auth_token`). SDK forces `max_tokens`, needs `extra_body` for extensions, and drops `heylook_progress`/`message_stop.performance`; use raw HTTP for full cascade, telemetry, and cancel control.
+- **4-layer sampler cascade (omit unset fields):** `GLOBAL_SAMPLER_FLOOR` (`temp: 1.0`, `top_p: 0.95`, `max_tokens: 16384`, penalties/top_k off) -> vendor metadata -> `model.heylook.toml` / `heylook.toml` (`thinking_budget_tokens >= 1`, `repetition_context_size >= 1`; `seed`/`system_prompt` forbidden) -> request. Read `sampler_defaults`/`sampler_sources` on `/v1/models`.
+- **Anthropic SDK vs raw HTTP:** Set `base_url` to origin (no `/v1`), pass `api_key`. SDK forces `max_tokens`, needs `extra_body` for extensions, and drops `heylook_progress`/`message_stop.performance`; prefer raw HTTP.
 </parameters>
 
 <wire>
-`/v1/messages` is the main inference route (plus `POST /v1/messages/branches` for shared-prefix `2..8`-arm MLX batches; `/v1/chat/completions` is 404).
-
-Key differences from Anthropic's Messages API:
-
-- **`max_tokens` is optional** (see `<parameters>`).
-- **`thinking` takes a bool** or `{"type", "budget_tokens": N, "prefix": "..."}` (`budget_tokens: 0` uncaps; Muse channel-hop supported `2.0.553+`; 400 on MLX harmony; MLX `>= 32` closes gracefully in final 15%). `prefix` (`<= 4096` chars) pre-injects thought onset (`422` if `disabled`; `400` on non-thinking, continuations, or warm open-turn). **`preserve_thinking`** toggles historical reasoning replay; MLX **`thinking_loop_guard`** (`"off"|"standard"|"strict"`) breaks loops.
-- **`reasoning_effort`** uses each model's own vocabulary (`engine.thinking.depth.{values,default,off,unknown}`); never map generic scales (`400` on unoffered values or `thinking: false` + non-off under `off_rejects_depth`).
-- **Shared-prefix branches (`POST /v1/messages/branches`, `2.0.556+`):** prefill once on `"shared_prefix_batch"` MLX models and decode `2..8` arms (`BranchArmParams`, `extra="forbid"`; GGUF/`layer_contrast > 0` -> `400`). Streams tag `branch_index`, ending with `event: branches_stop` (`HEYLOOK_SHARED_PREFIX_SDPA=0` disables zero-copy Metal cascade).
-- **Engine-neutral Anthropic `tools` / `tool_choice`**: function tools (`{name, description, input_schema}`), `tool_choice` (`auto`, `any`, `none`, `{type: "tool", name}`), `tool_use` / `input_json_delta` / `stop_reason: "tool_use"`, and `tool_result` across MLX and GGUF (gate on `"tools"`, 400 if unsupported; no server-side tools).
-- **`response_format` is removed (`422`):** no grammar/outlines decoding on `/v1/messages`; prompt for structure (or use `tools`) and validate client-side. *(Audio TTS `response_format: "pcm"|"wav"` is unaffected.)*
-- **Thinking blocks carry no `signature`** (nor `signature_delta`). Join only `text` blocks (`thinking` echoes under `thinking` and `text`).
-- **`message_start.usage.input_tokens` is 0**; read usage from `message_delta` (prompt = `input_tokens` + `cache_read_input_tokens`).
-- **A trailing assistant message is continued**; a thinking-only trailing turn resumes inside that thought.
-- **Refused (`422`) vs ignored fields**: `logprobs`, `top_logprobs`, `sampler`, `preset`, `preset_id`, `vision_tokens` (embeddings only), `steering` (TTS `prosody` unaffected), `response_format` (TTS unaffected), `show_special_tokens: true`, and misspellings (`enable_thinking`, `max_new_tokens`, `system_prompt`, `chat_template_kwargs`) return **422**; other unknown fields are ignored, including `loop_contrast` (LoopCD, retired `2.0.551`; a 422 until `2.0.563`, ignored since).
-- **System images & user video**: `system` accepts string or `text`+`image` blocks on `"system_media"` models (400 otherwise). User turns accept `{"type": "video", "source": {"type": "frames", "frames": [...], "fps": 2.0}}` (<= 64 frames) or `base64`/`url` clips (<= 64 MiB) on `"video"` MLX models (400 on GGUF/non-video/non-user).
-- **Extensions**: `min_p`, `top_n_sigma`, `xtc_probability`/`xtc_threshold` (MLX deterministic reply-only `SS_XTC`, lossless under drafting; GGUF coin-flip), `repetition_penalty`, `repetition_context_size`, `presence_penalty`, `layer_contrast` (4 native MLX families), `preserve_thinking`, `thinking_loop_guard`, `seed` (`0..4294967294`), `reasoning_effort`, `cache_prompt: false`. Penalties count generated tokens on MLX vs prompt+generated on GGUF; `layer_contrast`, logit bias, `pipeline_parallel`, and `> draft_max_context` run undrafted. Detail: `references/wire_reference.md`, `references/model_guidance.md`.
+Main route: `POST /v1/messages` (plus `POST /v1/messages/branches`; `/v1/chat/completions` is 404). Key deltas from Anthropic:
+- **`max_tokens` optional.**
+- **`thinking`:** bool or `{"type", "budget_tokens": N, "prefix": "..."}` (`budget_tokens: 0` uncaps; Muse channel-hop supported `2.0.553+`; 400 on MLX harmony; MLX `>= 32` closes in final 15%). `prefix` (`<= 4096` chars): `422` if `disabled`, `400` on non-thinking/continuations/warm open-turn. Also `preserve_thinking` and MLX `thinking_loop_guard` (`"off"|"standard"|"strict"`).
+- **`reasoning_effort`:** use only `engine.thinking.depth.{values,default,off,unknown}`; never map generic scales (`400` on unoffered values or `thinking: false` + non-off under `off_rejects_depth`).
+- **Branches (`POST /v1/messages/branches`, `2.0.556+`):** prefill once on `"shared_prefix_batch"` MLX models, decode `2..8` arms (`BranchArmParams`, `extra="forbid"`; GGUF/`layer_contrast > 0` -> `400`). Streams tag `branch_index`, ending with `event: branches_stop`.
+- **Tools:** Anthropic function `tools`/`tool_choice`, `tool_use`/`input_json_delta`/`stop_reason: "tool_use"`, `tool_result` across MLX and GGUF (gate on `"tools"`, 400 if unsupported; no server-side tools).
+- **`response_format` removed (`422`):** no grammar decoding on `/v1/messages` (TTS `response_format: "pcm"|"wav"` unaffected).
+- **Thinking blocks:** no `signature`/`signature_delta`; join only `text` blocks.
+- **Usage & continuation:** `message_start.usage.input_tokens` is `0`; read `message_delta` (prompt = `input_tokens + cache_read_input_tokens`). Trailing assistant message is continued (thinking-only resumes thought).
+- **Refused (`422`) vs ignored:** `logprobs`, `top_logprobs`, `sampler`, `preset`, `preset_id`, `vision_tokens` (embeddings only), `steering`, `response_format` (TTS unaffected), `show_special_tokens: true`, and misspellings (`enable_thinking`, `max_new_tokens`, `system_prompt`, `chat_template_kwargs`) return `422`. Other unknown fields are ignored, including `loop_contrast` (LoopCD, retired `2.0.551`; `422` until `2.0.563`, ignored since).
+- **System images & video:** `system` accepts `text`+`image` on `"system_media"` models. User turns accept `video` (`frames` <= 64 or `base64`/`url` <= 64 MiB) on `"video"` MLX models (400 on GGUF/non-video/non-user).
+- **Extensions:** `min_p`, `top_n_sigma`, `xtc_probability`/`xtc_threshold` (MLX reply-only `SS_XTC`; GGUF coin-flip), `repetition_penalty`, `repetition_context_size`, `presence_penalty`, `layer_contrast` (4 native MLX families), `seed` (`0..4294967294`), `cache_prompt: false`. Detail: `references/wire_reference.md`, `references/model_guidance.md`.
 </wire>
 
 <caching>
-Both engines reuse KV prefixes automatically across turns and requests (MLX via `b1_runner` zero-copy CoW `PrefixCacheStore` + per-image/video `VisionFeatureCache`; gguf via `llama-server` slot cache + `-cram`). Bounded post-activity MLX `MetalKeepAlive` (`engine.settings.metal_keep_alive`, default `120` s) keeps Metal residency warm across conversational pauses. Maximize hits by structuring prompts cleanly:
-
-1. **Shared instructions & images in top-level `system`** (or leading Turn-1 images on `"first_user"` hoisting; static preamble ahead of variable input in `user_only` turns).
-2. **Replay assistant `thinking` blocks** (`InputContentBlock` accepts `ThinkingBlock`) so prefix hits hold; heylook adapts or drops per template.
-3. **Keep `reasoning_effort` steady** when `engine.thinking.depth.changes_prefix` is true.
-4. **Prefix-scoped multimodal caching (`b1_runner`):** salts each prefix length `m` only by media spans ending `<= m` and caches ViT features (`VisionFeatureCache`); adding/swapping later media keeps earlier prefixes warm. `cache_prompt: false` bypasses without clearing entries.
-5. **Pre-warm (`POST /v1/cache/warm`):** `messages: []` warms system/media, or trailing user media + `open_final_user_turn: true` overlaps Metal prefill with ANE STT. Cancel via `DELETE /v1/requests/{id}`.
-6. **Verify reuse** via `engine.template.prefix_stable.value`, `usage.cache_read_input_tokens`, and `performance.cache`.
+Both engines reuse KV prefixes (`b1_runner` CoW `PrefixCacheStore` + `VisionFeatureCache`; gguf slot cache + `-cram`). `MetalKeepAlive` defaults to `120` s.
+1. Put shared instructions/media in top-level `system` (or leading Turn-1 images on `"first_user"`).
+2. Replay assistant `thinking` blocks; keep `reasoning_effort` steady when `changes_prefix` is true.
+3. Prefix-scoped multimodal caching salts prefix length `m` only by media ending `<= m`; `cache_prompt: false` bypasses without clearing.
+4. Pre-warm via `POST /v1/cache/warm` (`messages: []`, or trailing user media + `open_final_user_turn: true` to overlap Metal prefill with ANE STT). Cancel via `DELETE /v1/requests/{id}`.
+5. Verify via `engine.template.prefix_stable.value`, `usage.cache_read_input_tokens`, and `performance.cache`.
 </caching>
 
 <image_resize>
-`/v1/messages` has no server-side resize (`server_side_image_resize: false`); resize client-side before sending: longest edge ~2048px, photos JPEG ~0.85, PNG as PNG, EXIF applied. When `engine.vision` is populated, snapping to `patch_align_px` (`32` Qwen4, `48` Gemma 4, `28` Mistral 5) and `>= min_pixels` hits MLX's zero-resample fast path. Only raw `base64` (no `data:` prefix) and `http(s)` URLs (MLX refuses local paths). Prefer nested `source` (`/v1/conversations` requires it). `POST /v1/models/{id}/image-plan` accepts optional `max_tokens` (`16..16384`) and returns token cost and patch-aligned `recommended` dimensions — exact on resident models, or static checkpoint estimates (`estimated: true`, `2.0.528+`) on unloaded vision models without loading weights (`400` text-only, `409` only when unloaded without static patch geometry). Recipes: `references/client_recipes.md`.
+No server-side resize on `/v1/messages`; resize client-side (longest edge ~2048px, JPEG ~0.85, PNG as PNG, EXIF applied). Snap to `engine.vision.patch_align_px` (`32` Qwen4, `48` Gemma 4, `28` Mistral 5) and `>= min_pixels` for MLX zero-resample. Raw `base64` (no `data:` prefix) or `http(s)` URLs only (MLX refuses local paths). Use `POST /v1/models/{id}/image-plan` (optional `max_tokens` `16..16384`) for exact resident token cost or static unloaded estimates (`estimated: true`; `400` text-only, `409` missing geometry).
 </image_resize>
 
 <status_codes>
-| Code | Meaning | Response |
+| Code | Meaning | Action |
 |---|---|---|
-| 400 | Pick a different model or input | No `model`, unknown/disabled id (ids in `detail`), or model refusal (unoffered capability/depth, over-long prompt, harmony budget, audio on MLX, non-user image on MLX) |
-| 401 | Authentication required | `{"error":{"code":"auth_required"}}` (+ `WWW-Authenticate: Bearer`) when the server access gate is on and `x-api-key` / `Authorization: Bearer` / session cookie is missing or invalid; or `X-Heylook-Admin-Token` missing on admin routes |
-| 403 | Host or Origin/Sec-Fetch-Site check | Unknown `Host` header (`allowed_hosts` fix in `detail`), or state-changing request (`POST`/`PUT`/`PATCH`/`DELETE`) with mismatched `Origin` or `Sec-Fetch-Site` (`cross-site`/`same-site`) (`{"error":{"code":"csrf_rejected"}}`) |
-| 409 | Conflict / not resident | Conversation busy (`generation_in_progress`), `/prompt` on unloaded model, `/image-plan` on unloaded model lacking static patch geometry, unload while generating, preset `name` or `external_key` collision on create/update/sync, cancelled embedding/audio, or existing voice with `overwrite=false` |
-| 422 | Malformed body | Refused/misspelt field, empty media payload, out-of-range value, extra field on strict `/v1/embeddings` or `/v1/audio/speech`, or invalid audio upload/voice/flags |
-| 429 | Auth rate limit | Too many failed `POST /login` (`LOGIN_RATE_LIMIT_MAX_FAILURES`) or invalid `x-api-key` / `Authorization: Bearer` attempts (`API_KEY_RATE_LIMIT_MAX_FAILURES`) per peer + `Retry-After` |
-| 500 | Broken model or decode error | Load failure or gguf/audio worker error |
-| 503 | Backpressure/OOM (retry), worker stall, unavailable runtime/feature, or bad key | `model_overloaded` + `Retry-After` (backoff), `/v1/embeddings` OOM (`Retry-After`), `/health` `{"status":"stalled"}`, unavailable audio runtime/unbound TTS, or `auth_misconfigured` (fail fast) |
+| 400 | Bad model/input | Missing/unknown id or capability/depth/media refusal (detail lists ids/reason) |
+| 401 | Auth required | `error.code = "auth_required"` (`x-api-key`, `Bearer`, session cookie, or `X-Heylook-Admin-Token`) |
+| 403 | Host / CSRF | Unknown `Host` (`allowed_hosts`) or bad `Origin`/`Sec-Fetch-Site` (`csrf_rejected`) |
+| 409 | Conflict / unloaded | `generation_in_progress`, `/prompt` unloaded, `/image-plan` missing geometry, preset/voice collision, cancelled job |
+| 422 | Validation error | Refused/misspelled field, out-of-range bound, empty media, extra field on strict routes |
+| 429 | Auth rate limit | Per-peer `/login` or bad API-key throttle + `Retry-After` |
+| 500 | Load / decode failure | Broken model or worker error |
+| 503 | Backpressure / stall / bad key | `model_overloaded` + `Retry-After` (backoff) vs `/health` `stalled` vs `auth_misconfigured` (fail fast) |
 
-503 `model_overloaded` is normal queue backpressure on a single-user server: retry with backoff on `Retry-After` (floor >= 1s), after checking `error.code != "auth_misconfigured"`. On a stream after headers flush (HTTP 200), late refusals arrive as `event: error` (`invalid_request_error` -> 400 path; `api_error` -> 500 path), ending `/v1/messages` streams immediately. Ignore `ping` and unrecognized events.
+Late stream refusals arrive as `event: error` (`invalid_request_error` / `api_error`) and end the stream immediately. Ignore `ping` and unknown events.
 </status_codes>
 
 <operations>
-- **Cold loads are silent on the wire.** Startup loads nothing; loading finishes before HTTP headers flush (no `message_start`/`ping`). Use `POST /v1/models/{id}/load` (percent-encode `{id}`) for labellable loads (`?warm=true`, `&warm_vision=true` on VLMs); audio and `coreai-ane` embedding `/load` warms isolated workers without evicting the active LLM.
-- **One LLM/MLX-embedding model is resident by default (LRU), and one GPU engine family at a time**: switching MLX <-> gguf evicts the other. Isolated `mlx-audio` and `coreai-ane` workers (ANE STT and ANE `EmbeddingGemma 2`, `engine.runtime.value == "coreai-ane"`) live in their own non-evicting pools and never touch the LLM LRU or FIFO gate. Batch GPU work by model.
-- **Opt-in access gate + always-on guards.** `HEYLOOK_API_KEY` or mode-`0600` `<HOME>/.heylook/api_key` (`$HEYLOOK_API_KEY_FILE`; `heylookllm key [status|create|clear]`) gates all routes except `/health` and `/login` assets (zero IP exemptions; `x-api-key`, `Authorization: Bearer`, or `heylook_session` cookie; separate `429` throttles). Always-on: unified `_CSP_APP` (self-hosted `/docs`; `/redoc` removed `2.0.532`), `nosniff`, no CORS, `allowed_hosts`, top-level `trusted_proxies`, SSRF/size caps (`25 MiB` img / `64 MiB` video, blocks Tailscale `100.64.0.0/10`), `ClientWriteStallMiddleware` (`60s`), and `403 csrf_rejected`. `HEYLOOK_ADMIN_TOKEN` is headless-only. Detail: `references/wire_reference.md`.
-- **Send a fresh `X-Request-ID` per request** (`[A-Za-z0-9._:-]{1,128}`). Reused ids cancel every sharing request! Track it for `DELETE /v1/requests/{request_id}` (covers `/v1/messages`, `/v1/cache/warm`, `/v1/embeddings`, and `/v1/audio/*`; essential for non-streaming calls; cancelled `/v1/messages` returns `stop_reason: "max_tokens"`).
-- **End thinking early with the same id**: `POST /v1/requests/{request_id}/reasoning-end` closes the open `thinking` block at the next token and continues to the reply (`200` = signalled, not yet closed). Use `DELETE`/`POST` under `/v1/conversations/{id}/generate` for conversation runs.
-- **Telemetry is always on and optional per field.** Null-check `performance` (absent in streams vs `null` non-streaming) and every sub-field. Throughput denominator is `generation_duration_ms` (excludes queue wait and load); TTFT is never returned (time the first delta yourself).
+- **Cold loads are silent** (no SSE headers until ready). Pre-load with `POST /v1/models/{id}/load[?warm=true&warm_vision=true]`.
+- **Residency:** One GPU engine family at a time (MLX <-> gguf evicts). Isolated `mlx-audio` and `coreai-ane` workers never evict the LLM or touch the GPU FIFO gate.
+- **Access gate & guards:** `HEYLOOK_API_KEY` or mode-`0600` `<HOME>/.heylook/api_key` (`heylookllm key [status|create|clear]`) gates all routes except `/health` and `/login` assets (zero IP exemptions). Always-on: unified `_CSP_APP` (self-hosted `/docs`; `/redoc` removed), `nosniff`, no CORS, `allowed_hosts`, top-level `trusted_proxies`, SSRF/size caps (`25 MiB` img / `64 MiB` video, blocks `100.64.0.0/10`), `ClientWriteStallMiddleware` (`60s`), `csrf_rejected`. `HEYLOOK_ADMIN_TOKEN` is headless-only.
+- **Per-request `X-Request-ID`** (`[A-Za-z0-9._:-]{1,128}`): reused ids cancel every sharing request! Track it for `DELETE /v1/requests/{id}` (essential for non-streaming; cancelled returns `stop_reason: "max_tokens"`) and `POST /v1/requests/{id}/reasoning-end` (`200` = signalled, not yet closed). Conversation runs use `/v1/conversations/{id}/generate`.
+- **Telemetry:** Null-check `performance` and sub-fields; throughput denominator is `generation_duration_ms`; TTFT is never returned (time first delta yourself).
 </operations>
 
 <references>
-| File | Holds | Load when |
-|---|---|---|
-| `references/wire_reference.md` | Every `/v1/messages` field, block, cascade, caching, stream event, error, Access gate, and `/v1/models` `engine` row | Writing or debugging a request |
-| `references/model_guidance.md` | Per-family thinking/CoT budgets, samplers, TTS prosody & latency (Gemma 4, Qwen4, Muse-Glimmer, looped, TTS/ANE) | Tuning a model family or CoT latency |
-| `references/embeddings.md` | `POST /v1/embeddings`: multimodal inputs, `limits`, capability-gated `vision_tokens`, `video_windows` & `audio_windows`, OOM `503` | Computing embeddings |
-| `references/audio.md` | `/v1/audio/transcriptions` (MLX + CoreAI ANE + `acoustics`), streaming PCM16 `/v1/audio/speech`, `/v1/audio/voices` | Wiring STT, streaming TTS, or named voices |
-| `references/routes.md` | Surface comparison matrix, `/health` & `/login`, conversation store, presets, and admin routes | Using presets, conversation store, or admin endpoints |
-| `references/gemini_migration.md` | Field mapping and structural mismatches vs Gemini `generateContent` | Adding heylook beside Gemini |
-| `references/client_recipes.md` | Auth-ready streaming clients, Anthropic SDK setup, preset expansion, embeddings batching, image resize | Writing client code |
-| `scripts/probe.py` | Capability matrix from a live server (`<HOME>/.gemini/config/plugins/heylook-provider/skills/heylook-provider/scripts/probe.py` when installed globally) | Discovery |
+| File | Holds |
+|---|---|
+| `references/wire_reference.md` | `/v1/messages` request body, content blocks, caching, streaming, telemetry |
+| `references/auth_and_discovery.md` | HTTP errors, Access gate & browser guards, `X-Request-ID`/cancelling, `/v1/models` `engine` schema, `image-plan` |
+| `references/model_guidance.md` | Per-family thinking/CoT budgets, samplers, TTS prosody & latency |
+| `references/embeddings.md` | `POST /v1/embeddings` multimodal inputs, limits, `vision_tokens`, `video_windows`/`audio_windows`, OOM `503` |
+| `references/audio.md` | `/v1/audio/transcriptions` (MLX/ANE + `acoustics`), streaming PCM16 `/v1/audio/speech`, `/v1/audio/voices` |
+| `references/routes.md` | Surface matrix, residency pools, `/health` & `/login`, conversation store, presets, admin |
+| `references/gemini_migration.md` | Field mapping & mismatches vs Gemini `generateContent` |
+| `references/client_recipes.md` | Auth-ready streaming clients, Anthropic SDK, presets, embeddings batching, image resize |
+| `scripts/probe.py` | Live server capability matrix probe |
 
-Authoritative beyond all of these: the running server's `/openapi.json`, then modularized `docs/api_integration.md` (`docs/api_integration/*.md`) and `docs/api_contract.md` (`docs/api_contract/*.md`) in `heylookitsanllm`.
+Authoritative beyond all of these: live `/openapi.json`, then `docs/api_integration.md` and `docs/api_contract.md` in `heylookitsanllm`.
 </references>

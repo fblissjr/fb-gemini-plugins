@@ -50,7 +50,7 @@ vision. With heylook, one served model does vision, another is text-only,
 and only gguf models take audio. Read `capabilities` on each `/v1/models`
 row and gate the features you expose — then handle the refusal anyway. Gating
 is not sufficient: gguf models carry no capability guard, and an operator can
-override a model's `capabilities` outright (`references/wire_reference.md`,
+override a model's `capabilities` outright (`references/auth_and_discovery.md`,
 discovery endpoints). Gemini has no equivalent of a model that advertises a
 modality and then declines it.
 

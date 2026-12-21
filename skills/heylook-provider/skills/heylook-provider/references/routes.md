@@ -8,7 +8,7 @@ under `docs/api_contract.md` -> `docs/api_contract/*.md` (and integration guides
 under `docs/api_integration.md` -> `docs/api_integration/*.md`, `2.0.554+`). When the server-wide access
 gate is enabled (`HEYLOOK_API_KEY` or mode-`0600` `<HOME>/.heylook/api_key`),
 every route except `/health` and `/login` assets requires `x-api-key`,
-`Authorization: Bearer`, or a `/login` session cookie (`wire_reference.md`,
+`Authorization: Bearer`, or a `/login` session cookie (`auth_and_discovery.md`,
 Access). "Admin" additionally marks routes behind optional `HEYLOOK_ADMIN_TOKEN`
 (`X-Heylook-Admin-Token`, headless callers only — the web UI never sends it).
 Every route sits behind the Host check and the always-on `Origin` /
@@ -52,7 +52,7 @@ boundaries (`docs/api_integration.md` §12):
 | `POST /v1/models/{id}/load[?warm=true&warm_vision=true]` | Pay a model load up front (chat, GPU embedding, and non-evicting audio / `coreai-ane` embedding models) |
 | `POST /v1/models/{id}/image-plan` | Tokens, resize target, and optional `max_tokens` patch-aligned `recommended` dimensions — exact when resident, static `estimated: true` when unloaded with patch geometry (`2.0.528+`; 409 if static geometry unavailable, 400 text-only) |
 | `DELETE /v1/requests/{request_id}` | Cancel by `X-Request-ID` across `/v1/messages`, `/v1/cache/warm`, `/v1/embeddings` (incl. `coreai-ane`), and `/v1/audio/*` |
-| `POST /v1/requests/{request_id}/reasoning-end` | Close the open thinking block early, by `X-Request-ID` (`wire_reference.md`) |
+| `POST /v1/requests/{request_id}/reasoning-end` | Close the open thinking block early, by `X-Request-ID` (`auth_and_discovery.md`) |
 | `POST /v1/embeddings` | One vector per input item across MLX, gguf, and non-evicting `coreai-ane` (`embeddings.md`) |
 | `POST /v1/audio/transcriptions` | Multipart WAV STT on an isolated MLX or CoreAI/CoreML ANE worker with concurrent stateless `acoustics` (`audio.md`) |
 | `POST /v1/audio/speech` | Streaming containerless PCM16 or WAV TTS with optional `instruct` and continuous `prosody` steering (`audio.md`) |
