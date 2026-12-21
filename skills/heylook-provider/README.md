@@ -124,8 +124,8 @@ mostly transfers; what does not is everything following from the server being
   prior prefixes and per-image/video ViT features (`vision_cached_images`) when
   adding or swapping images/videos on `b1_runner`, pre-warming prefixes off the
   critical path via `POST /v1/cache/warm` (`messages: []` or
-  `open_final_user_turn: true`), per-request `cache_prompt: false` bypass
-  without clearing warm entries (`2.0.498+`), and relying on bounded
+  `open_final_user_turn: true`), per-request `cache_prompt: false` cold
+  prefill (`2.0.498+`; leaves warm entries alone on MLX only), and relying on bounded
   post-activity MLX `MetalKeepAlive` across multi-second conversational pauses.
 - A busy server answers **503 with `Retry-After`**, which is a queue rather
   than a quota.

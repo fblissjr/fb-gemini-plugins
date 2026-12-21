@@ -48,7 +48,7 @@ schema to confirm a bound.
   "tools":                   [{ "name": "get_weather", "description": "...", "input_schema": { "type": "object", "properties": {} } }],
   "tool_choice":             { "type": "auto" },  // "auto" | "any" | "none" | {"type": "tool", "name": "..."}
 
-  "cache_prompt":            true,        // false bypasses prompt/vision cache lookup & store without clearing entries (2.0.498+)
+  "cache_prompt":            true,        // false forces a cold prefill; leaves cached entries alone on MLX only (2.0.498+)
   "stream":                  true,
   "metadata":                {"k": "v"}   // string->string, passed through to the response
 }
@@ -120,12 +120,12 @@ pre-injects text inside the model's opening thought delimiter (`<|channel>though
 ` to=self<|message|>`, `<think>\n`) so generation begins mid-thought; omitting `type`
 implicitly enables thinking, `type: "disabled"` + `prefix` returns `422`, and
 non-thinking models, trailing assistant continuations, `/v1/cache/warm` with
-`open_final_user_turn: true`, or a `reasoning_effort` that turns the model's
-thinking off (`2.0.565+`; both engines run one shared check) return `400`.
+`open_final_user_turn: true` or without a trailing `user` message (so also
+`messages: []`), or a `reasoning_effort` that turns the model's thinking off (`2.0.565+`; both engines run one shared check) return `400`.
 The stream does not repeat the prefix: the first `thinking_delta` is the model's
 continuation of it. To warm the cache for a request that carries a prefix, send
-the same `thinking.prefix` to `/v1/cache/warm`. Presets and conversations store
-it as `thinking_prefix` (`2.0.564+`; see `routes.md`).
+the same `thinking.prefix` to `/v1/cache/warm` with those `messages`; leave it off
+a system-only warm. Presets and conversations store it as `thinking_prefix` (`2.0.564+`; see `routes.md`).
 `preserve_thinking` (optional bool)
 controls whether prior turns' reasoning blocks are replayed into the rendered
 prompt; `preserve_thinking: true` reuses the full prior turn's cache when the
@@ -382,17 +382,20 @@ structuring governs cache hit rates:
   whose custom cache topology cannot be snapshotted run `b1_runner` in
   `reuse_mode: "uncached"` (no prefix snapshots).
 - **Per-request cache bypass (`cache_prompt: false`, `v2.0.498+`)**:
-  passing `"cache_prompt": false` skips prompt/prefix and vision-feature cache
-  lookup and store on both MLX and GGUF **without clearing existing warm
-  entries**, emitting `performance.cache` with `outcome: "ineligible"`,
-  `cause: "cache_prompt_false"`. Useful for evals, benchmarks, or one-off
-  uncached turns without polluting or flushing the live cache.
+  passing `"cache_prompt": false` forces a cold prefill, emitting
+  `performance.cache` with `outcome: "ineligible"`,
+  `cause: "cache_prompt_false"`. On MLX it skips prompt/prefix and
+  vision-feature cache lookup and store and **leaves cached entries alone**, so
+  it suits evals, benchmarks, and one-off side calls. On gguf the request still
+  takes the single slot, replaces the live prompt, and can discard a saved one:
+  it does **not** protect a live conversation's cache from a side call.
 - **Explicit prefill warming (`POST /v1/cache/warm`, `v2.0.347+`)**: prefills a
   prefix off the critical path without generating tokens. Request fields:
   `model`, optional `system` (string or blocks), `messages` (may be `[]` with
   `system` to warm `[system + system_media]` once before Turn 1), `thinking`
-  (incl. `thinking.prefix` on `2.0.551+`; `400` when combined with
-  `open_final_user_turn: true`), `reasoning_effort`, `preserve_thinking`, `tools`,
+  (incl. `thinking.prefix` on `2.0.551+`; `400` with
+  `open_final_user_turn: true` or unless `messages` ends with a `user` turn, so
+  leave it off when `messages` is `[]`), `reasoning_effort`, `preserve_thinking`, `tools`,
   `tool_choice`, and `open_final_user_turn` (bool, default `false`). Setting
   `open_final_user_turn: true` on a trailing user message carrying pending media
   (image or video burst) omits the turn closer and generation prompt so

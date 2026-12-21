@@ -276,7 +276,7 @@ What a client gates on:
   (`2.0.510+`), `warm_open_user_turn` (`2.0.526+`), and `disk` (`false`). On
   gguf: `reuse_class` (`"checkpointed"` vs `"truncates anywhere"`), `kv_shift`,
   `ram_budget_mib`, `checkpoints`, and `checkpoint_min_spacing`.
-- `engine.health_warnings` (`2.0.502`/`2.0.510+`): metadata-only checkpoint
+- `engine.health_warnings` (`2.0.502`/`2.0.510+`): lightweight checkpoint
   warnings (e.g. `high_default_reasoning_effort`, `unquantized_large_checkpoint`,
   4-bit vision tower).
 - `engine.template.prefix_stable` and `engine.template.caps`: whether multi-turn

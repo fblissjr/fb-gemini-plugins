@@ -2,7 +2,7 @@
 name: heylook-provider
 description: Wire an app to heylook (heylookitsanllm), a local Apple Silicon multimodal LLM, embedding, and audio server (MLX, gguf, CoreAI ANE) via /v1/messages, /v1/presets, /v1/cache/warm, /v1/embeddings, and /v1/audio/*. Use for runtime discovery, capability gating, samplers, thinking, caching, SSE, auth, errors, embeddings, or STT/TTS. Not for hosted Gemini APIs or working inside heylook.
 metadata:
-  verified_against: "heylookitsanllm 2.0.573"
+  verified_against: "heylookitsanllm 2.0.575"
 ---
 
 # heylook as an inference provider
@@ -74,8 +74,8 @@ Main route: `POST /v1/messages` (plus `POST /v1/messages/branches`; `/v1/chat/co
 Both engines reuse KV prefixes (`b1_runner` CoW `PrefixCacheStore` + `VisionFeatureCache`; gguf slot cache + `-cram`). `MetalKeepAlive` defaults to `120` s.
 1. Put shared instructions/media in top-level `system` (or leading Turn-1 images on `"first_user"`).
 2. Replay assistant `thinking` blocks; keep `reasoning_effort` steady when `changes_prefix` is true.
-3. Prefix-scoped multimodal caching salts prefix length `m` only by media ending `<= m`; `cache_prompt: false` bypasses without clearing.
-4. Pre-warm via `POST /v1/cache/warm` (`messages: []`, or trailing user media + `open_final_user_turn: true` to overlap Metal prefill with ANE STT). Cancel via `DELETE /v1/requests/{id}`.
+3. Prefix-scoped multimodal caching salts prefix length `m` only by media ending `<= m`; `cache_prompt: false` leaves cached entries alone on MLX only (on gguf it still replaces the live prompt).
+4. Pre-warm via `POST /v1/cache/warm` (`messages: []`, or trailing user media + `open_final_user_turn: true` to overlap Metal prefill with ANE STT). Leave `thinking.prefix` off both shapes (`400`). Cancel via `DELETE /v1/requests/{id}`.
 5. Verify via `engine.template.prefix_stable.value`, `usage.cache_read_input_tokens`, and `performance.cache`.
 </caching>
 

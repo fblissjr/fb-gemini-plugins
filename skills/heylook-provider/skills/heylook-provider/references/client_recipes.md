@@ -931,7 +931,8 @@ def warm_cache(
     api_key: str | None = None,
 ) -> dict:
     """Prefill-only cache warm. Identical cached prefixes return processed_tokens=0.
-    Pass `thinking={"prefix": "..."}` only with `open_final_user_turn=False` (`400` otherwise).
+    Pass `thinking={"prefix": "..."}` only when `messages` ends with a user turn and
+    `open_final_user_turn=False` (`400` otherwise, including a system-only warm).
     Pass request_id so callers can cancel via DELETE /v1/requests/{request_id}."""
     body: dict = {
         "model": model,

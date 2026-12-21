@@ -46,7 +46,7 @@ boundaries (`docs/api_integration.md` §12):
 |---|---|
 | `POST /v1/messages` | The inference wire, incl. `system` image blocks, user-turn `video` blocks, `thinking.prefix`, `preserve_thinking`, `top_n_sigma`, and `xtc_*` (`wire_reference.md`) |
 | `POST /v1/messages/branches` | Shared-prefix `2..8`-arm MLX batch inference (single `B=1` prefill, `ForkedPrefixKVCache` + 2-kernel Metal cascade, `BranchArmParams`, `branch_index` SSE multiplexing + `branches_stop`, `2.0.556+`–`2.0.557+`) |
-| `POST /v1/cache/warm` | Prefill-only prefix warm (`messages: []` system-only or `open_final_user_turn: true` trailing media warm; supports `thinking.prefix` when `open_final_user_turn: false`; cancellable via `DELETE /v1/requests/{id}`) |
+| `POST /v1/cache/warm` | Prefill-only prefix warm (`messages: []` system-only or `open_final_user_turn: true` trailing media warm; supports `thinking.prefix` only when `messages` ends with a `user` turn and `open_final_user_turn: false`, `400` otherwise; cancellable via `DELETE /v1/requests/{id}`) |
 | `GET /v1/models` | Served models, capabilities, the `engine` object (incl. `vision`, `embedding`, `audio`) |
 | `GET /v1/capabilities` | Server version, features, Metal info, endpoint feature flags (`messages.supports_system_media`/`supports_video`, `cache_warm`, `embeddings.supports_coreai_ane`, `audio_*`) |
 | `POST /v1/models/{id}/load[?warm=true&warm_vision=true]` | Pay a model load up front (chat, GPU embedding, and non-evicting audio / `coreai-ane` embedding models) |
@@ -309,7 +309,7 @@ required); `seed` and `system_prompt` are forbidden on model configs.
 |---|---|
 | `GET/HEAD /health` | Unauthenticated liveness check returning `200 {"status": "ok"}`, or HTTP `503 {"status": "stalled"}` (`2.0.422+`) if an active generation worker stalls past `HEYLOOK_WORKER_STALL_SECONDS` (`300s` default; idle never stalls; `<= 0` disables; exempt from the access gate with zero extra fields disclosed) |
 | `GET/HEAD/POST /login`, `POST /logout` | Browser session sign-in (`heylook_session` cookie; separate per-peer `429` throttles on `POST /login` [`LOGIN_RATE_LIMIT_MAX_FAILURES`] and invalid `x-api-key` / `Authorization: Bearer` headers [`API_KEY_RATE_LIMIT_MAX_FAILURES`], trusting rightmost `X-Forwarded-For` from loopback or top-level `trusted_proxies` — setting it narrows all forwarded-header trust to loopback + listed CIDRs — + safe same-origin `?next=`) and server-side session revocation (`include_in_schema=False`; API clients send `x-api-key` or `Authorization: Bearer` directly instead) |
-| `POST /v1/cache/clear` (admin) | Clear prompt and vision caches for one model or all; waits briefly (`CLEAR_CACHE_WAIT_S`) then answers `503 MODEL_BUSY` while a model is generating or stays busy (`2.0.570+`, retry rather than treating as cleared) |
+| `POST /v1/cache/clear` (admin) | Clear prompt and vision caches for one model or all; waits briefly (`CLEAR_CACHE_WAIT_S`) then answers `503` with `error.code: "model_overloaded"` + `Retry-After` while a model is generating or stays busy (`2.0.570+`, retry rather than treating as cleared) |
 | `POST /v1/data/clear` (admin) | Delete every conversation and message (`{conversations_deleted}`). Presets survive |
 | `GET /v1/system/metrics` | RAM, loaded models, per-model memory, and MLX `prefix_cache_mb`/`vision_cache_mb` occupancy (`2.0.510+`); unknown readings are null |
 | `GET /v1/performance/profile/{1h\|6h\|24h\|7d}` | Aggregated timing by phase |

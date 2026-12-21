@@ -4,6 +4,16 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.19] - 2026-12-21
+
+### Fixed
+
+- **`heylook-provider` (`v0.30.21` -> `v0.30.22`, verified against `heylookitsanllm 2.0.575`)**: corrects three statements that client apps could copy into bugs. The server's behaviour on them did not change.
+  - `POST /v1/cache/clear` (`references/routes.md`): the busy `503` carries `error.code: "model_overloaded"` + `Retry-After`. `MODEL_BUSY` is the server's internal marker and is not the wire code.
+  - `thinking.prefix` on `POST /v1/cache/warm` (`SKILL.md`, `references/{routes,wire_reference,client_recipes}.md`): `400` unless `messages` ends with a `user` turn, so a system-only warm (`messages: []`) must leave it off. Only the `open_final_user_turn: true` refusal was documented.
+  - `cache_prompt: false` (`SKILL.md`, `README.md`, `references/wire_reference.md`): leaves cached entries alone on MLX only. On gguf the request still takes the single slot, replaces the live prompt, and can discard a saved one.
+  - `engine.health_warnings` (`references/auth_and_discovery.md`): no longer called metadata-only (`2.0.574` also reads a few embedding scales on 4-bit Gemma 4 builds).
+
 ## [0.43.18] - 2026-12-21
 
 ### Changed
