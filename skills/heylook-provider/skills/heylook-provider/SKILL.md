@@ -2,7 +2,7 @@
 name: heylook-provider
 description: Wire an app to heylook (heylookitsanllm), a local Apple Silicon multimodal LLM, embedding, and audio server (MLX, gguf, CoreAI ANE) via /v1/messages, /v1/presets, /v1/cache/warm, /v1/embeddings, and /v1/audio/*. Use for runtime discovery, capability gating, samplers, thinking, caching, SSE, auth, errors, embeddings, or STT/TTS. Not for hosted Gemini APIs or working inside heylook.
 metadata:
-  verified_against: "heylookitsanllm 2.0.565"
+  verified_against: "heylookitsanllm 2.0.573"
 ---
 
 # heylook as an inference provider

@@ -4,6 +4,16 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.18] - 2026-12-21
+
+### Changed
+
+- **`heylook-provider` (`v0.30.20` -> `v0.30.21`, verified against `heylookitsanllm 2.0.573`)**:
+  - `POST /v1/cache/clear` (`references/routes.md`): waits briefly (`CLEAR_CACHE_WAIT_S`) and answers `503 MODEL_BUSY` while a model is generating or stays busy (`2.0.570+`) instead of `200 {"deleted_count": 0}`.
+  - `GET /v1/admin/models/{id}/chat-template` (`references/routes.md`, `references/wire_reference.md`): now reports `replay_stable` and `replay_note` (`2.0.573+`) verifying exact thinking replay for `preserve_thinking: true`.
+  - MLX `presence_penalty` & `thinking_loop_guard` (`references/wire_reference.md`): documented `repetition_context_size` (`64`-token default window on MLX, `2.0.566+`) and `thinking_loop_guard` cycle-span checks (`2.0.572+`).
+  - Bundled presets table (`references/model_guidance.md`): added `loop_guard: standard` to `ideation-brainstorm` and clarified MLX vs GGUF XTC behavior on `creative-storyteller-capped`.
+
 ## [0.43.17] - 2026-12-21
 
 ### Fixed

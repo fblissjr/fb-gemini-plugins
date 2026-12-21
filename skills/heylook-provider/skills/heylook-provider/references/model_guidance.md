@@ -227,10 +227,10 @@ via the override-box rule over any caller prompt):
 | `reasoned-concise` | `temp 0.8`, `presence 0.0`, `low`, `budget 384`, `loop_guard: standard` | Yes | Short, guarded analysis scratchpads |
 | `vision-extract-direct` | `temp 0.2`, `top_p 0.9`, `top_k 20`, `presence 0.0`, thinking off | Yes | Fast multimodal extraction / OCR / JSON |
 | `creative-polished-fast` | `temp 1.0`, `top_p 1.0`, `top_k 0`, `min_p 0.05`, `presence 0.35`, thinking off | Yes | Clean, natural prose at full speed |
-| `creative-storyteller-capped` | `temp 1.08`, `top_p 1.0`, `top_k 0`, `min_p 0.05`, `low`, `budget 384`, `loop_guard: standard`, `xtc 0.5 / 0.1` | Yes | Brief scene planning + reply-only `SS_XTC` |
+| `creative-storyteller-capped` | `temp 1.08`, `top_p 1.0`, `top_k 0`, `min_p 0.05`, `low`, `budget 384`, `loop_guard: standard`, `xtc 0.5 / 0.1` | Yes | Brief scene planning + reply-only `SS_XTC` on MLX (coin-flip XTC on GGUF, including thinking) |
 | `creative-anti-cliche-xtc` | `temp 1.05`, `top_p 1.0`, `top_k 0`, `min_p 0.04`, `top_n_sigma 2.0`, `xtc 0.65 / 0.1`, thinking off | Yes | Everyday anti-slop without DoLa's speed hit |
 | `creative-dola-voice` | `temp 1.0`, `top_p 1.0`, `top_k 0`, `min_p 0.05`, `presence 0.35`, `layer_contrast 0.85`, thinking off | No (`DoLa`) | Literary diction via DoLa (MLX-only) |
-| `ideation-brainstorm` | `temp 1.15`, `top_p 1.0`, `top_k 0`, `min_p 0.04`, `top_n_sigma 2.2`, `budget 384`, thinking on | Yes | Bounded brainstorming scratchpad |
+| `ideation-brainstorm` | `temp 1.15`, `top_p 1.0`, `top_k 0`, `min_p 0.04`, `top_n_sigma 2.2`, `budget 384`, `loop_guard: standard`, thinking on | Yes | Bounded brainstorming scratchpad |
 | `loom-vivid-branch` | `temp 1.2`, `top_p 1.0`, `top_k 0`, `min_p 0.05`, `presence 0.45`, thinking off | Yes | Multi-branch `/loom` variety at full batch speed |
 | `loom-wild-exploratory` | `temp 1.35`, `top_p 1.0`, `top_k 0`, `min_p 0.07`, `presence 0.6`, `top_n_sigma 1.85`, thinking off | Yes | Maximum lateral leap for `/loom` forks |
 

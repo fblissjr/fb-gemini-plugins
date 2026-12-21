@@ -82,7 +82,9 @@ across engines, and no request parameter equalizes them:
 
 - **MLX (`v2.0.60+`)**: counts only tokens **generated in the current reply**
   (never the system prompt, user turns, or earlier history), matching what
-  vendor-documented values usually assume.
+  vendor-documented values usually assume. From `2.0.566+`, `presence_penalty`
+  also honors `repetition_context_size` (default `64` tokens, matching
+  llama.cpp's default window).
 - **gguf (`llama-server`)**: feeds prompt tokens into the sampler's recent
   history window alongside generated tokens, so a long final user turn sits
   inside the penalty window. A penalty tuned on MLX can suppress prompt words on
@@ -126,10 +128,14 @@ the same `thinking.prefix` to `/v1/cache/warm`. Presets and conversations store
 it as `thinking_prefix` (`2.0.564+`; see `routes.md`).
 `preserve_thinking` (optional bool)
 controls whether prior turns' reasoning blocks are replayed into the rendered
-prompt. MLX models advertising `"thinking_loop_guard"` also accept
-`thinking_loop_guard` (`"off" | "standard" | "strict"`) to detect and break
-degenerate thinking-block repetition loops cleanly (reporting the break offset
-in `performance.decoding.thinking_loop_broken_at`). Gate on
+prompt; `preserve_thinking: true` reuses the full prior turn's cache when the
+template replays thinking verbatim (check `replay_stable` on
+`/v1/admin/models/{id}/chat-template`, `2.0.573+`). MLX models advertising
+`"thinking_loop_guard"` also accept `thinking_loop_guard`
+(`"off" | "standard" | "strict"`) to detect and break degenerate thinking-block
+repetition loops cleanly (from `2.0.566+`/`2.0.572+`, `standard` checks
+intervening cycle spans so iterated code drafts do not false-trip; break offset
+is reported in `performance.decoding.thinking_loop_broken_at`). Gate on
 that capability: its absence is not refused, the budget just is not
 guaranteed to cap (thinking off, a template with no thinking format, a gguf
 model where llama-server cannot find the template's thinking end tag). The
