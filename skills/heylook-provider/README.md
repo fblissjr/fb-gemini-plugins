@@ -96,7 +96,9 @@ mostly transfers; what does not is everything following from the server being
   that follows has two shapes — a 400, or an in-band error event on a stream.
   Context length, the thinking-depth vocabulary and the request fields an
   engine reads come from each model's `engine` object.
-- `/v1/messages` has **no server-side image resize**; the client downscales
+- `max_tokens` on an `image` block (`2.0.586+`) sets that picture's own vision-token
+  budget. It is the control that works on Gemma 4, which resizes every picture to
+  fill one tier. Elsewhere the client still downscales before sending
   (snapping to `engine.vision.patch_align_px` when available to hit MLX's
   zero-resample fast path), and `/v1/models/{id}/image-plan` reports what a
   size costs the model (exact when loaded, or static checkpoint estimates with

@@ -90,6 +90,11 @@ specific model families served by heylook.
     (`[70, 140, 280, 560, 1120]`, capped via `MLXModelConfig.image_max_tokens`,
     `2.0.552+`); snap client-side crops to `engine.vision.patch_align_px` (`48`)
     to hit MLX's zero-resample fast path.
+  - Every picture is resized, up or down, to fill one tier. Choose it per picture with
+    `max_tokens` on the `image` block (`2.0.586+`): `280` for a general look, `560` for
+    text in the picture. `1120` cost the most and read no better in the server's own
+    check on `31B`. Omitted uses the model's configured default
+    (`engine.vision.max_soft_tokens`).
   - On `2.0.536`–`2.0.557`, native Gemma 4 gains `DensePrefillQuantizedLinear`
     (bounded `256..131072` rows, GPU gen `13/14`, `HEYLOOK_DENSE_PREFILL=0`),
     chunked `D=512` causal verify SDPA (`HEYLOOK_D512_VERIFY_CHUNK=0`), and

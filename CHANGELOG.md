@@ -4,6 +4,15 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.20] - 2026-12-22
+
+### Added
+
+- **`heylook-provider` (`v0.30.22` -> `v0.30.23`, verified against `heylookitsanllm 2.0.586`)**:
+  - `max_tokens` on an `image` block (`SKILL.md`, `references/{wire_reference,model_guidance,client_recipes}.md`, `README.md`): one picture's own vision-token budget (`2.0.586+`). On Gemma 4 it picks the tier; shrinking the picture client-side never lowered the cost there.
+  - `budgets` on `POST /v1/models/{id}/image-plan` (`references/{routes,auth_and_discovery,client_recipes}.md`): the cost of images that carry one.
+  - `background: true` on `POST /v1/cache/warm` (`references/{routes,client_recipes}.md`, `2.0.582+`).
+
 ## [0.43.19] - 2026-12-21
 
 ### Fixed

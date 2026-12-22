@@ -46,11 +46,11 @@ boundaries (`docs/api_integration.md` §12):
 |---|---|
 | `POST /v1/messages` | The inference wire, incl. `system` image blocks, user-turn `video` blocks, `thinking.prefix`, `preserve_thinking`, `top_n_sigma`, and `xtc_*` (`wire_reference.md`) |
 | `POST /v1/messages/branches` | Shared-prefix `2..8`-arm MLX batch inference (single `B=1` prefill, `ForkedPrefixKVCache` + 2-kernel Metal cascade, `BranchArmParams`, `branch_index` SSE multiplexing + `branches_stop`, `2.0.556+`–`2.0.557+`) |
-| `POST /v1/cache/warm` | Prefill-only prefix warm (`messages: []` system-only or `open_final_user_turn: true` trailing media warm; supports `thinking.prefix` only when `messages` ends with a `user` turn and `open_final_user_turn: false`, `400` otherwise; cancellable via `DELETE /v1/requests/{id}`) |
+| `POST /v1/cache/warm` | Prefill-only prefix warm (`messages: []` system-only or `open_final_user_turn: true` trailing media warm; supports `thinking.prefix` only when `messages` ends with a `user` turn and `open_final_user_turn: false`, `400` otherwise; `background: true` (`2.0.582+`) runs only on a loaded, idle MLX model, gives way to real requests, else answers `skipped`; cancellable via `DELETE /v1/requests/{id}`) |
 | `GET /v1/models` | Served models, capabilities, the `engine` object (incl. `vision`, `embedding`, `audio`) |
 | `GET /v1/capabilities` | Server version, features, Metal info, endpoint feature flags (`messages.supports_system_media`/`supports_video`, `cache_warm`, `embeddings.supports_coreai_ane`, `audio_*`) |
 | `POST /v1/models/{id}/load[?warm=true&warm_vision=true]` | Pay a model load up front (chat, GPU embedding, and non-evicting audio / `coreai-ane` embedding models) |
-| `POST /v1/models/{id}/image-plan` | Tokens, resize target, and optional `max_tokens` patch-aligned `recommended` dimensions — exact when resident, static `estimated: true` when unloaded with patch geometry (`2.0.528+`; 409 if static geometry unavailable, 400 text-only) |
+| `POST /v1/models/{id}/image-plan` | Tokens, resize target, and optional `max_tokens` patch-aligned `recommended` dimensions; `budgets` (one per size, or null; `2.0.586+`) prices images that carry a block `max_tokens` — exact when resident, static `estimated: true` when unloaded with patch geometry (`2.0.528+`; 409 if static geometry unavailable, 400 text-only) |
 | `DELETE /v1/requests/{request_id}` | Cancel by `X-Request-ID` across `/v1/messages`, `/v1/cache/warm`, `/v1/embeddings` (incl. `coreai-ane`), and `/v1/audio/*` |
 | `POST /v1/requests/{request_id}/reasoning-end` | Close the open thinking block early, by `X-Request-ID` (`auth_and_discovery.md`) |
 | `POST /v1/embeddings` | One vector per input item across MLX, gguf, and non-evicting `coreai-ane` (`embeddings.md`) |

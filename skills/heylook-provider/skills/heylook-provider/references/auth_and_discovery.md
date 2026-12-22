@@ -318,7 +318,9 @@ POST /v1/models/{id}/image-plan
 
 Takes 1 to 16 `[width, height]` pairs, each side 1 to 16384 (the size each
 image will be sent at), plus an optional `max_tokens` (`16..16384`) per-image
-vision token budget. Returns `{model_id, engine, images: [{size, tokens,
+vision token budget, and optional `budgets` (`2.0.586+`, one per size or null): the
+`max_tokens` each `image` block will carry, so `tokens` and `target` are the cost with
+it (MLX only). Returns `{model_id, engine, images: [{size, tokens,
 target, recommended?, recommended_tokens?}], max_tokens?, estimated?, source}`
 (`engine` is `"mlx"` or `"llama.cpp"`): the prompt tokens each image adds, the
 size the engine resizes it to (`target` is null on resident gguf, where

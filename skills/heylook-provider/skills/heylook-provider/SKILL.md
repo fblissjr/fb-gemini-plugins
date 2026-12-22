@@ -2,7 +2,7 @@
 name: heylook-provider
 description: Wire an app to heylook (heylookitsanllm), a local Apple Silicon multimodal LLM, embedding, and audio server (MLX, gguf, CoreAI ANE) via /v1/messages, /v1/presets, /v1/cache/warm, /v1/embeddings, and /v1/audio/*. Use for runtime discovery, capability gating, samplers, thinking, caching, SSE, auth, errors, embeddings, or STT/TTS. Not for hosted Gemini APIs or working inside heylook.
 metadata:
-  verified_against: "heylookitsanllm 2.0.575"
+  verified_against: "heylookitsanllm 2.0.586"
 ---
 
 # heylook as an inference provider
@@ -80,7 +80,9 @@ Both engines reuse KV prefixes (`b1_runner` CoW `PrefixCacheStore` + `VisionFeat
 </caching>
 
 <image_resize>
-No server-side resize on `/v1/messages`; resize client-side (longest edge ~2048px, JPEG ~0.85, PNG as PNG, EXIF applied). Snap to `engine.vision.patch_align_px` (`32` Qwen4, `48` Gemma 4, `28` Mistral 5) and `>= min_pixels` for MLX zero-resample. Raw `base64` (no `data:` prefix) or `http(s)` URLs only (MLX refuses local paths). Use `POST /v1/models/{id}/image-plan` (optional `max_tokens` `16..16384`) for exact resident token cost or static unloaded estimates (`estimated: true`; `400` text-only, `409` missing geometry).
+**Detail per image (`2.0.586+`):** `max_tokens` beside `source` on an `image` block (`16..16384`). Gemma 4 snaps down to `engine.vision.supported_soft_tokens` and always fills that step, so client-side shrinking saves nothing there; other MLX models shrink to fit; gguf ignores it. Omitted = `engine.vision.max_soft_tokens`. Keep it the same for an image on every turn (cache). Older servers ignore it silently.
+
+Otherwise resize client-side (longest edge ~2048px, JPEG ~0.85, PNG as PNG, EXIF applied). Snap to `engine.vision.patch_align_px` (`32` Qwen4, `48` Gemma 4, `28` Mistral 5) and `>= min_pixels` for MLX zero-resample. Raw `base64` (no `data:` prefix) or `http(s)` URLs only (MLX refuses local paths). Use `POST /v1/models/{id}/image-plan` (optional `max_tokens` `16..16384`) for exact resident token cost or static unloaded estimates (`estimated: true`; `400` text-only, `409` missing geometry).
 </image_resize>
 
 <status_codes>

@@ -215,7 +215,7 @@ sends, which are refused with a 422 that names the fix:
 | Sent | Answer |
 |---|---|
 | `logprobs`, `top_logprobs` | 422: removed |
-| `vision_tokens` | 422: removed; cap pixels client-side and ask `image-plan` for the cost |
+| `vision_tokens` | 422: removed; use `max_tokens` on the `image` block (`2.0.586+`) or cap pixels client-side |
 | `sampler`, `preset`, `preset_id` | 422: named sampler bundles were removed and `/v1/messages` is stateless; send sampler fields directly or resolve stored `/v1/presets` via `POST /v1/presets/resolve` |
 | `steering` | 422: LLM activation steering was removed (`2.0.403`); TTS `prosody` on `/v1/audio/speech` is unaffected |
 | `response_format` | 422: grammar-constrained decoding was removed (`2.0.469`); specify structure in `system` / text `addon` presets or use `tools` (`/v1/audio/speech` `response_format` is unaffected) |
@@ -264,6 +264,25 @@ block:
 | `media_type` | required for base64, e.g. `image/jpeg` |
 | `data` | base64 with **no** `data:` URI prefix |
 | `url` | `http(s)` only; MLX refuses a local file path with a 400 |
+| `max_tokens` | optional (`2.0.586+`), either form: this image's own vision-token budget, `16..16384` (else 422) |
+
+`max_tokens` on the block is unrelated to the request's `max_tokens` (the reply limit):
+
+```json
+{ "type": "image", "max_tokens": 560, "source": { "type": "base64",
+  "media_type": "image/jpeg", "data": "<raw base64>" } }
+```
+
+- Gemma 4 uses the largest of `engine.vision.supported_soft_tokens`
+  (`[70, 140, 280, 560, 1120]`) at or below it, and resizes the picture up or down to
+  fill that step. Shrinking the picture client-side does not lower the cost there.
+- Other MLX models shrink an image that would cost more; a smaller one is left alone.
+- gguf ignores it. A server before `2.0.586` also ignores it with a 200, so check
+  `server_version` from `GET /v1/capabilities` before offering the choice.
+- Omitted: the model's default, `engine.vision.max_soft_tokens` where reported
+  (set per model by `image_max_tokens`).
+- Repeat the same value for an image on later turns: a new value is a new picture to
+  the prefix cache, and the prompt is read again from that point.
 
 Prefer the nested form: heylook's `/v1/conversations` store accepts only that
 shape. Explicit `null` flat fields beside a nested `source` (what a generated

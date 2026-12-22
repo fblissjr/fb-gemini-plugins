@@ -754,6 +754,8 @@ const body = {
           media_type: "image/jpeg",
           data: base64,                 // raw, no "data:" prefix
         },
+        // This picture's vision tokens (2.0.586+). Leave out for the model's default.
+        ...(detailTokens ? { max_tokens: detailTokens } : {}),
       },
     ],
   }],
@@ -884,6 +886,7 @@ def image_plan(
     sizes: list[tuple[int, int]],
     *,
     max_tokens: int | None = None,
+    budgets: list[int | None] | None = None,
     api_key: str | None = None,
 ) -> list[dict] | None:
     """Rows of {size, tokens, target, recommended?, recommended_tokens?};
@@ -894,6 +897,8 @@ def image_plan(
     body: dict = {"sizes": [list(s) for s in sizes]}
     if max_tokens is not None:
         body["max_tokens"] = max_tokens
+    if budgets is not None:             # each image block's own max_tokens (2.0.586+)
+        body["budgets"] = budgets
     key = (api_key or os.environ.get("HEYLOOK_API_KEY") or "").strip()
     hdrs = {"x-api-key": key} if key else {}
     r = httpx.post(f"{base}/v1/models/{quote(model, safe='')}/image-plan",
@@ -927,18 +932,24 @@ def warm_cache(
     thinking: bool | dict | None = None,
     reasoning_effort: str | None = None,
     preserve_thinking: bool | None = None,
+    background: bool = False,
     request_id: str | None = None,
     api_key: str | None = None,
 ) -> dict:
     """Prefill-only cache warm. Identical cached prefixes return processed_tokens=0.
     Pass `thinking={"prefix": "..."}` only when `messages` ends with a user turn and
     `open_final_user_turn=False` (`400` otherwise, including a system-only warm).
+    `background=True` (2.0.582+) runs only on a loaded, idle MLX model and gives way to
+    real requests, answering status "skipped" otherwise: use it when a setting changes or
+    a picture is attached, and ignore the answer.
     Pass request_id so callers can cancel via DELETE /v1/requests/{request_id}."""
     body: dict = {
         "model": model,
         "messages": list(messages or []),
         "open_final_user_turn": bool(open_final_user_turn),
     }
+    if background:
+        body["background"] = True
     if system is not None:
         body["system"] = system
     if thinking is not None:
