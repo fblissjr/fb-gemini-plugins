@@ -249,9 +249,11 @@ What a client gates on:
 - `engine.vision`: derived vision geometry on MLX and GGUF vision models
   (`supports_system_media`, `supports_video`, `patch_align_px`, `min_pixels`,
   `max_pixels`, `native_grid_px`, `temporal_patch_size`, `max_soft_tokens`,
-  `supported_soft_tokens`). On Gemma 4, `supported_soft_tokens` lists discrete
-  tiers `[70, 140, 280, 560, 1120]` (`MLXModelConfig.image_max_tokens` caps
-  per-image budgets; `2.0.552+`). Snap client-side crops/webcam frames to
+  `supported_soft_tokens`). On Gemma 4, `supported_soft_tokens` lists the 5
+  official discrete tiers `[70, 140, 280, 560, 1120]` (`MLXModelConfig.image_max_tokens`
+  sets the model's Auto default `max_soft_tokens`, `2.0.552+`, **not** a ceiling
+  on per-image `max_tokens` — clients must read `supported_soft_tokens` so `1120`
+  stays selectable above Auto `280` or `560`). Snap client-side crops/webcam frames to
   `patch_align_px` and `>= min_pixels` to hit MLX's zero-resample fast path
   (incl. Muse/Mistral zero-resample short-circuits from `2.0.552+`), and pad
   zero-MP4 video frame bursts to multiples of `temporal_patch_size`.

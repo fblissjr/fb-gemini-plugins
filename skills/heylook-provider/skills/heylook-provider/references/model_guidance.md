@@ -85,16 +85,19 @@ specific model families served by heylook.
     softcap on the premature reference layer and bypasses `<think>`, though it
     disables MTP for that turn.
 - **Vision geometry, prefix caching & multi-second render gaps:**
-  - Unlike dynamic-resolution Qwen VLMs, Gemma 4 encodes images across discrete
-    soft-token tiers advertised in `engine.vision.supported_soft_tokens`
-    (`[70, 140, 280, 560, 1120]`, capped via `MLXModelConfig.image_max_tokens`,
-    `2.0.552+`); snap client-side crops to `engine.vision.patch_align_px` (`48`)
+  - Unlike dynamic-resolution Qwen VLMs, Gemma 4 encodes images across 5 official
+    discrete soft-token tiers advertised in `engine.vision.supported_soft_tokens`
+    (`[70, 140, 280, 560, 1120]`, checkpoint default `280`; `MLXModelConfig.image_max_tokens`
+    sets the per-model Auto default `engine.vision.max_soft_tokens`, **not** an
+    upper cap); snap client-side crops to `engine.vision.patch_align_px` (`48`)
     to hit MLX's zero-resample fast path.
   - Every picture is resized, up or down, to fill one tier. Choose it per picture with
-    `max_tokens` on the `image` block (`2.0.586+`): `280` for a general look, `560` for
-    text in the picture. `1120` cost the most and read no better in the server's own
-    check on `31B`. Omitted uses the model's configured default
-    (`engine.vision.max_soft_tokens`).
+    `max_tokens` on the `image` block (`2.0.586+`): `70`/`140` for fast classification
+    or multi-image prompts, `280` (default) for general VQA/photos, `560` for detailed
+    scenes/moderate text, and **`1120`** (~2.6 MP) for dense OCR, small print, charts,
+    and fine UI layouts. Omitted uses Auto (`engine.vision.max_soft_tokens`). Build
+    detail pickers from `engine.vision.supported_soft_tokens` rather than clamping to
+    `max_soft_tokens`, so `1120` remains selectable even when Auto is `280` or `560`.
   - On `2.0.536`–`2.0.557`, native Gemma 4 gains `DensePrefillQuantizedLinear`
     (bounded `256..131072` rows, GPU gen `13/14`, `HEYLOOK_DENSE_PREFILL=0`),
     chunked `D=512` causal verify SDPA (`HEYLOOK_D512_VERIFY_CHUNK=0`), and

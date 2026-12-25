@@ -4,6 +4,13 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.21] - 2026-12-25
+
+### Fixed
+
+- **`heylook-provider` (`v0.30.23` -> `v0.30.24`, verified against `heylookitsanllm 2.0.587`)**:
+  - **Gemma 4 vision token budgets (`SKILL.md`, `references/{model_guidance,wire_reference,auth_and_discovery,client_recipes}.md`, `tests/test_recipes.py`):** aligned Gemma 4 tier guidance with Google's official `[70, 140, 280, 560, 1120]` budgets (removing the note that steered clients away from `1120` for dense OCR/small print/charts/UI), clarified that `MLXModelConfig.image_max_tokens` / `engine.vision.max_soft_tokens` is only the model's Auto default — never a ceiling on per-image `max_tokens` — and added the tested `image_detail_options(row)` helper so client pickers read `engine.vision.supported_soft_tokens` and keep `1120` selectable even when Auto is `280` or `560`.
+
 ## [0.43.20] - 2026-12-22
 
 ### Added

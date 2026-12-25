@@ -269,18 +269,23 @@ block:
 `max_tokens` on the block is unrelated to the request's `max_tokens` (the reply limit):
 
 ```json
-{ "type": "image", "max_tokens": 560, "source": { "type": "base64",
+{ "type": "image", "max_tokens": 1120, "source": { "type": "base64",
   "media_type": "image/jpeg", "data": "<raw base64>" } }
 ```
 
 - Gemma 4 uses the largest of `engine.vision.supported_soft_tokens`
   (`[70, 140, 280, 560, 1120]`) at or below it, and resizes the picture up or down to
-  fill that step. Shrinking the picture client-side does not lower the cost there.
+  fill that step (`70`/`140` fast/multi-image, `280` default general VQA, `560`
+  detailed scenes/moderate text, `1120` dense OCR/small print/charts/fine UI).
+  Shrinking the picture client-side does not lower the cost there.
 - Other MLX models shrink an image that would cost more; a smaller one is left alone.
 - gguf ignores it. A server before `2.0.586` also ignores it with a 200, so check
   `server_version` from `GET /v1/capabilities` before offering the choice.
-- Omitted: the model's default, `engine.vision.max_soft_tokens` where reported
-  (set per model by `image_max_tokens`).
+- Omitted: the model's Auto default, `engine.vision.max_soft_tokens` where reported
+  (checkpoint default `280` on Gemma 4, or set per model by `image_max_tokens`).
+  `max_soft_tokens` is only the Auto default, **never** a ceiling on per-image
+  `max_tokens` — read `engine.vision.supported_soft_tokens` for the full selectable
+  range up to `1120`.
 - Repeat the same value for an image on later turns: a new value is a new picture to
   the prefix cache, and the prompt is read again from that point.
 

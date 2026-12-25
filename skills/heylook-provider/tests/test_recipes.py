@@ -89,6 +89,13 @@ def _warm_ns() -> dict:
 
 
 @lru_cache(maxsize=1)
+def _image_detail_ns() -> dict:
+    ns: dict = {}
+    exec(compile(_block_with("def image_detail_options"), "client_recipes.md:image_detail", "exec"), ns)
+    return ns
+
+
+@lru_cache(maxsize=1)
 def _branches_ns() -> dict:
     ns: dict = {}
     exec(compile(_block_with("def build_branches_body"), "client_recipes.md:branches", "exec"), ns)
@@ -623,3 +630,58 @@ class TestSharedPrefixBranchesRecipe:
         assert arms[1]["text"] == "B1"
         assert seen == [(0, "A1"), (1, "B1")]
         assert stop["usage"]["output_tokens"] == 2
+
+
+class TestImageDetailOptions:
+    def test_gemma4_offers_1120_above_auto_560_and_280(self):
+        opts = _image_detail_ns()["image_detail_options"]
+        row_280 = {
+            "capabilities": ["chat", "vision"],
+            "engine": {
+                "runtime": {"value": "mlx"},
+                "vision": {
+                    "max_soft_tokens": 280,
+                    "supported_soft_tokens": [70, 140, 280, 560, 1120],
+                },
+            },
+        }
+        assert opts(row_280) == (280, [140, 560, 1120])
+
+        # Auto=560 (e.g. image_max_tokens=560) must NOT cap selectable options at 560.
+        row_560 = {
+            "capabilities": ["chat", "vision"],
+            "engine": {
+                "runtime": {"value": "mlx"},
+                "vision": {
+                    "max_soft_tokens": 560,
+                    "supported_soft_tokens": [70, 140, 280, 560, 1120],
+                },
+            },
+        }
+        assert opts(row_560) == (560, [140, 280, 1120])
+
+    def test_pixel_scaled_mlx_and_gguf_or_text_models(self):
+        opts = _image_detail_ns()["image_detail_options"]
+        qwen = {
+            "capabilities": ["chat", "vision"],
+            "engine": {
+                "runtime": {"value": "mlx"},
+                "vision": {"max_soft_tokens": None, "supported_soft_tokens": None},
+            },
+        }
+        assert opts(qwen) == (None, [256, 512, 1024])
+
+        gguf = {
+            "capabilities": ["chat", "vision"],
+            "engine": {
+                "runtime": {"value": "llama.cpp"},
+                "vision": {"max_soft_tokens": None, "supported_soft_tokens": None},
+            },
+        }
+        assert opts(gguf) == (None, [])
+
+        text_only = {
+            "capabilities": ["chat"],
+            "engine": {"runtime": {"value": "mlx"}, "vision": None},
+        }
+        assert opts(text_only) == (None, [])

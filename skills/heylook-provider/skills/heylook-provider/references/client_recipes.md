@@ -11,7 +11,7 @@ copying it (`uv run pytest skills/heylook-provider/tests/`):
 `test_image_recipe.py` runs `prepare_image` on Pillow across PNG/JPEG sizes
 and EXIF orientation, and `test_recipes.py` runs `build_preset_sync_body`,
 `build_preset_resolve_body`, `apply_preset_to_request`,
-`thinking_options`, `plan_embedding_batches`, `pick_ane_embedding_model`,
+`thinking_options`, `image_detail_options`, `plan_embedding_batches`, `pick_ane_embedding_model`,
 `pick_stt_model`, `pick_tts_model`, `build_tts_speech_body`, `warm_cache`,
 `build_branches_body`, `stream_branches`, and URL-encoding assertions.
 The live-HTTP Python blocks and the TypeScript streaming client match the wire
@@ -907,6 +907,44 @@ def image_plan(
         return None
     r.raise_for_status()
     return r.json()["images"]    # target is null on gguf
+```
+
+### Image detail options from `engine.vision`
+
+Derive per-image detail options from `engine.vision.supported_soft_tokens` and
+`engine.vision.max_soft_tokens` rather than hardcoding tiers or clamping to
+`max_soft_tokens` (which is only the Auto default — on Gemma 4, `1120` stays
+selectable even when Auto is `280` or `560`):
+
+```python
+def image_detail_options(
+    row: dict,
+    *,
+    pixel_budgets: tuple[int, ...] = (256, 512, 1024),
+    min_step: int = 100,
+) -> tuple[int | None, list[int]]:
+    """Return (auto_tokens, explicit_budgets) for one /v1/models row.
+
+    - Stepped models (Gemma 4): every tier in `supported_soft_tokens` >= min_step
+      excluding the model's Auto default (`max_soft_tokens`), so 1120 stays
+      offered even when Auto is 280 or 560.
+    - Pixel-scaled MLX models: `pixel_budgets` strictly below `max_soft_tokens`
+      (if set).
+    - GGUF / non-vision models: (None, []) because gguf ignores per-image max_tokens.
+    """
+    caps = set(row.get("capabilities") or [])
+    engine = row.get("engine") or {}
+    runtime = (engine.get("runtime") or {}).get("value")
+    vision = engine.get("vision")
+    if "vision" not in caps or runtime != "mlx" or not isinstance(vision, dict):
+        return None, []
+    auto = vision.get("max_soft_tokens")
+    auto_int = auto if isinstance(auto, int) and not isinstance(auto, bool) and auto > 0 else None
+    steps = vision.get("supported_soft_tokens")
+    if isinstance(steps, list) and steps:
+        norm = sorted({int(t) for t in steps if isinstance(t, int) and not isinstance(t, bool) and t >= min_step})
+        return auto_int, [t for t in norm if t != auto_int]
+    return auto_int, [b for b in pixel_budgets if auto_int is None or b < auto_int]
 ```
 
 ## Prefix cache warm (`POST /v1/cache/warm`)
