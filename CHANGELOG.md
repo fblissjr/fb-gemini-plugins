@@ -4,6 +4,16 @@
 
 All notable changes to `fb-gemini-plugins` are documented in this file.
 
+## [0.43.22] - 2026-12-28
+
+### Changed
+
+- **`heylook-provider` (`v0.30.24` -> `v0.30.25`, verified against `heylookitsanllm 2.0.590`)**:
+  - **Metal OOM error contract (`SKILL.md`, `references/{wire_reference,auth_and_discovery,client_recipes}.md`, `README.md`, `tests/test_recipes.py`):** documented non-streaming HTTP `503` (`{"detail": "..."}`, no `Retry-After`) and streaming SSE `event: error` with `error.type: "overloaded_error"`; updated `Overloaded`, `_http_error`, and `stream_message` recipes and added unit tests covering plain-`503` OOM and `overloaded_error` vs `api_error` / `invalid_request_error`.
+  - **Off-depth cascade override (`references/wire_reference.md`):** noted that omitting `thinking` while passing a `reasoning_effort` in `engine.thinking.depth.off` resolves `enable_thinking: false` (`sources.enable_thinking = "request"`) and drops thinking-only model defaults (`2.0.590+`).
+  - **Qwen 4 `kv_bits` & `Muse-Glimmer 1.5` video (`references/{auth_and_discovery,routes,model_guidance}.md`):** documented `MLXModelConfig.kv_bits` (`4 | 8`, reload-required, `QSAQuantizedKVCache` with truthful `observed` `value: null` skip reporting) and `Muse-Glimmer 1.5` native user-turn `"video"` support (`video_compression_ratio > 1`).
+  - **Retired `pipeline_*` references (`references/{wire_reference,auth_and_discovery,routes,model_guidance}.md`):** removed `engine.decoding.pipeline`, `draft_blocked: "pipeline_parallel"`, and `file_only` `pipeline_peers` after single-workstation cleanup.
+
 ## [0.43.21] - 2026-12-25
 
 ### Fixed

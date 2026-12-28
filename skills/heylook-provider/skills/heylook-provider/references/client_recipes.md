@@ -120,7 +120,11 @@ def stream_message(
 
                 elif event == "error":
                     err = data["error"]
-                    raise RuntimeError(f"{err.get('type')}: {err.get('message')}")
+                    err_type = err.get("type")
+                    err_msg = err.get("message")
+                    if err_type == "overloaded_error":
+                        raise Overloaded(message=err_msg or "overloaded_error")
+                    raise RuntimeError(f"{err_type}: {err_msg}")
 
                 # Anything else -- `ping` every 5s of silence, `heylook_progress`
                 # during prefill, an event type added later -- falls through.
@@ -146,11 +150,10 @@ def _sse(lines):
 
 
 class Overloaded(RuntimeError):
-    """503. Normal operation on a server that serialises generation for one
-    user, so it is a queue signal rather than a failure."""
+    """503 or SSE overloaded_error (queue backpressure or transient Metal OOM)."""
 
-    def __init__(self, retry_after: float | None = None):
-        super().__init__("model_overloaded")
+    def __init__(self, retry_after: float | None = None, message: str = "model_overloaded"):
+        super().__init__(message)
         self.retry_after = retry_after
 
 
@@ -160,13 +163,15 @@ def _http_error(r: httpx.Response) -> Exception:
     except Exception:
         payload = None
     if r.status_code == 503:
-        err_code = ((payload or {}).get("error") or {}).get("code") if isinstance(payload, dict) else None
+        err_obj = (payload.get("error") if isinstance(payload, dict) and isinstance(payload.get("error"), dict) else {})
+        err_code = err_obj.get("code")
         if err_code != "auth_misconfigured":
             try:
                 retry = float(r.headers.get("Retry-After", ""))
             except ValueError:
                 retry = None
-            return Overloaded(retry)
+            msg = err_obj.get("message") or (payload.get("detail") if isinstance(payload, dict) else None) or "model_overloaded"
+            return Overloaded(retry, message=str(msg))
     if not isinstance(payload, dict):
         return RuntimeError(f"HTTP {r.status_code}: {r.text[:200]}")
     detail = payload.get("detail") or (payload.get("error") or {}).get("message")

@@ -161,7 +161,11 @@ there is no shared low/medium/high scale. Omitted `reasoning_effort` applies the
 `engine.thinking.depth.default` from `/v1/models` rather than assuming a
 publisher default). Combining `thinking: false` (or `{"type": "disabled"}`)
 with a non-off `reasoning_effort` on a template where `off_rejects_depth` is
-true answers **400 before the stream opens**. Note that HuggingFace
+true answers **400 before the stream opens**. From `2.0.590+`, omitting
+`thinking` while passing an off-value `reasoning_effort` (a word in
+`engine.thinking.depth.off`) resolves `enable_thinking: false`
+(`performance.sampling.sources.enable_thinking = "request"`) and drops
+thinking-only model defaults (`thinking_budget_tokens`, etc.). Note that HuggingFace
 training-only `{%- generation %}` / `{%- endgeneration %}` Jinja tags are
 supported by heylook's engine-mirroring Jinja environment (`2.0.286+`), though
 older builds returned `engine.thinking: null` until cleaned in
@@ -567,11 +571,13 @@ event: error
 data: {"type":"error","error":{"type":"invalid_request_error","message":"..."}}
 ```
 
-`error.type` is `invalid_request_error` (treat as 400) or `api_error` (treat
-as 500). An error event **ends** the generation; nothing follows it. The
-message is diagnostic text, never model output. Refusals that fire after
-headers flush arrive this way: an image the model will not take, an image that
-cannot be decoded, a prompt longer than the model's context, and a gguf decode
+`error.type` is `invalid_request_error` (treat as 400), `overloaded_error`
+(transient Metal OOM mid-stream, `2.0.590+`; treat as 503 / retryable memory
+pressure), or `api_error` (treat as 500). An error event **ends** the
+generation; nothing follows it. The message is diagnostic text, never model
+output. Refusals that fire after headers flush arrive this way: an image the
+model will not take, an image that cannot be decoded, a prompt longer than the
+model's context, a mid-stream Metal OOM (`overloaded_error`), and a gguf decode
 failure (`api_error`).
 
 ## Telemetry
@@ -600,8 +606,8 @@ not apply is `null` in both modes.
 | `thinking_duration_ms`, `content_duration_ms` | Time from the first emitted segment of each kind to its end, in both modes. `0` is a real value: under one millisecond, as when a short answer is released in one piece |
 | `peak_memory_gb` | MLX only: generation on gguf runs in a subprocess that does not report it |
 | `cache` | `{prompt_tokens, cached_tokens, processed_tokens, outcome, cause, reason, vision_cached_images, vision_total_images, vision_feature_hits?, vision_prefix_skipped?}`; `outcome` is `reused`, `miss` or `ineligible`; `vision_feature_hits` and `vision_prefix_skipped` (`v2.0.510+`) split ViT feature-cache hits from prefix-restored vision skips on `b1_runner`; see Multi-turn history and prompt caching for `cause` values |
-| `speculative` | When a drafter ran: `{drafted, accepted, emitted, acceptance_rate, draft_share, rounds?, block_size?, tokens_per_round?, rounds_per_second?, hit_cap_rate?}` (round/efficiency fields `v2.0.510+`; running totals preserved on aborted MLX runs `v2.0.495+`); the two rates are different quantities. MLX drafts too (a sibling drafter folder, nested `<model>/mtp/`, quantized `*-MTP-<quant>` folder since `v2.0.269`, built-in MTP head, or opt-in `DFlash` / causal or bidirectional SWA `DFlash2` / `gemma4_dspark` on `b1_runner` since `v2.0.421`): MLX `b1_runner` (`kind == "mtp"` and `kind == "dflash"`) reports full `drafted`, `accepted`, `emitted`, `acceptance_rate`, and `draft_share` (matching gguf). Unsupported drafter architectures fail closed at load rather than falling back silently. On MLX `b1_runner`, both `kind == "mtp"` and `kind == "dflash"` persist stateful drafter KV in `PrefixCacheStore` / `/v1/cache/warm` and support `presence_penalty`, `repetition_penalty`, `thinking.budget_tokens`, and non-greedy sampling via Sun et al. lossless block verification (`v2.0.421+`; `Qwen4-35B-A3B` keeps fused-MoE MTP as default while supporting `DFlash2` opt-in). Logit bias, `layer_contrast`/`loop_contrast`, `pipeline_parallel` (`v2.0.497+`), and prompts exceeding `draft_max_context` (`v2.0.246`) run undrafted and carry no `performance.speculative` |
-| `decoding` | When decoding modifiers, loop guard, or draft blockers applied (`v2.0.340+`): `{layer_contrast, layer_contrast_ref_layer, draft_blocked, thinking_loop_guard, thinking_loop_broken_at}` (`draft_blocked`: `"layer_contrast" | "logits_processor" | "max_context" | "pipeline_parallel"`; `thinking_loop_guard`: `"off" | "standard" | "strict"`; `thinking_loop_broken_at`: token index when the guard broke a thinking loop, else absent/`null`; `loop_contrast` retired `2.0.551`) |
+| `speculative` | When a drafter ran: `{drafted, accepted, emitted, acceptance_rate, draft_share, rounds?, block_size?, tokens_per_round?, rounds_per_second?, hit_cap_rate?}` (round/efficiency fields `v2.0.510+`; running totals preserved on aborted MLX runs `v2.0.495+`); the two rates are different quantities. MLX drafts too (a sibling drafter folder, nested `<model>/mtp/`, quantized `*-MTP-<quant>` folder since `v2.0.269`, built-in MTP head, or opt-in `DFlash` / causal or bidirectional SWA `DFlash2` / `gemma4_dspark` on `b1_runner` since `v2.0.421`): MLX `b1_runner` (`kind == "mtp"` and `kind == "dflash"`) reports full `drafted`, `accepted`, `emitted`, `acceptance_rate`, and `draft_share` (matching gguf). Unsupported drafter architectures fail closed at load rather than falling back silently. On MLX `b1_runner`, both `kind == "mtp"` and `kind == "dflash"` persist stateful drafter KV in `PrefixCacheStore` / `/v1/cache/warm` and support `presence_penalty`, `repetition_penalty`, `thinking.budget_tokens`, and non-greedy sampling via Sun et al. lossless block verification (`v2.0.421+`; `Qwen4-35B-A3B` keeps fused-MoE MTP as default while supporting `DFlash2` opt-in). Logit bias, `layer_contrast`, and prompts exceeding `draft_max_context` (`v2.0.246`) run undrafted and carry no `performance.speculative` |
+| `decoding` | When decoding modifiers, loop guard, or draft blockers applied (`v2.0.340+`): `{layer_contrast, layer_contrast_ref_layer, draft_blocked, thinking_loop_guard, thinking_loop_broken_at}` (`draft_blocked`: `"layer_contrast" | "logits_processor" | "max_context"`; `thinking_loop_guard`: `"off" | "standard" | "strict"`; `thinking_loop_broken_at`: token index when the guard broke a thinking loop, else absent/`null`; `loop_contrast` retired `2.0.551`) |
 | `sampling` | Effective sampling receipt (`v2.0.458+`): `{values, sources, dropped?}` produced by the shared cascade on both MLX and gguf. `values` holds the decode settings actually used; `sources` maps each key to its winning cascade layer (`"default" | "vendor" | "model" | "request"`); optional `dropped` (`[{key, source, reason}]`) lists non-fatal cascade skips of stored defaults with short enum `reason` (`"thinking_disabled" | "unsupported_depth" | "unsupported_capability"`, `v2.0.459+`; explicit invalid request controls still return HTTP 400) |
 
 Time to first token is not returned in either mode. On a stream, time the

@@ -30,7 +30,7 @@ specific model families served by heylook.
 | `presence_penalty`, `repetition_penalty` | **Active** (`mtp` & `dflash`) | Preserved | MLX counts generated tokens only; GGUF includes prompt tail |
 | `thinking.budget_tokens`, `thinking.prefix`, `thinking_loop_guard`, & live `reasoning-end` | **Active** (`mtp` & `dflash`) | Preserved | Includes Muse channel-hop close (`2.0.553+`); `prefix` pre-injects thought onset (`2.0.551+`); `/v1/cache/warm` persists drafter KV |
 | `layer_contrast` (DoLa) | Disabled for turn | Preserved | 4 native MLX families (`qwen4*`, `qwen3_5*`, `gemma4*`, `muse_glimmer*`); passes through `<think>` (`0.0`); `loop_contrast` retired `422` (`2.0.551`) |
-| Prompts exceeding `draft_max_context` or `pipeline_parallel` | Disabled for turn | Preserved | Reported in `performance.decoding.draft_blocked` |
+| Prompts exceeding `draft_max_context` | Disabled for turn | Preserved | Reported in `performance.decoding.draft_blocked` |
 
 4. **Sampler speed & penalty hygiene across all families:**
    - **Wide-vocab Metal sampling (`2.0.422+`):** MLX runs a 2-stage chunked
@@ -149,13 +149,15 @@ specific model families served by heylook.
     `thinking: {"type": "enabled", "budget_tokens": 256}` (or `256`–`384`): on
     `2.0.387+` MLX closes cleanly at a sentence or paragraph boundary in the
     final 15% of the cap while keeping MTP active.
-- **MLX runtime, drafting & parsers (`2.0.421`–`2.0.422+`):**
+- **MLX runtime, drafting & parsers (`2.0.421`–`2.0.590`):**
   - Default Qwen4 `b1_runner` runs pure-JIT fused routed+shared MoE Metal
     kernels and QSA short-context skip with fixed-block MTP (`bs=3`) and Sun et
     al. lossless block verification; opt-in causal sliding-window `DFlash2`
     (`HEYLOOK_DFLASH_QUANT=4`, causal default `bs=4`) is also supported on
     `b1_runner` with `PrefixCacheStore` persistence and penalties while
-    fused-MoE MTP remains default.
+    fused-MoE MTP remains default. Optional `kv_bits: 4 | 8` (`2.0.589`–`2.0.590`,
+    reload-required) enables `QSAQuantizedKVCache` with 1-pass affine KV gather
+    (prefix-cache entries are isolated per `(kv_bits, kv_group_size)`).
   - Hardened Qwen4 thinking parsers (`allow_open` / `strip_leading_open` prevent
     spurious mid-reply thought reopens when thinking is off or continuing),
     streaming line-anchored XML `<tool_call>` parsing (with unclosed-`<think>`
@@ -183,7 +185,9 @@ specific model families served by heylook.
   `Muse-Glimmer 1.5` (`2.0.517+`) uses depth-only `reasoning_effort` (no
   boolean switch, often defaulting to `xhigh`, flagged in
   `engine.health_warnings`), ATEM tool calls, zero-resample vision sizing
-  (`2.0.552+`), `layer_contrast` (with `output_multiplier` fixed in `2.0.551`),
+  (`2.0.552+`), native user-turn `video` support (`"video"` capability /
+  `engine.vision.supports_video: true` when `vision_config.video_compression_ratio > 1`,
+  `2.0.588+`), `layer_contrast` (with `output_multiplier` fixed in `2.0.551`),
   multi-token channel-hop `thinking.budget_tokens` and `thinking_loop_guard`
   (`2.0.553+`), and bidirectional SWA `DFlash2` drafting
   (`default_runtime_block_size = 8`). Always read `engine.thinking` and

@@ -2,7 +2,7 @@
 name: heylook-provider
 description: Wire an app to heylook (heylookitsanllm), a local Apple Silicon multimodal LLM, embedding, and audio server (MLX, gguf, CoreAI ANE) via /v1/messages, /v1/presets, /v1/cache/warm, /v1/embeddings, and /v1/audio/*. Use for runtime discovery, capability gating, samplers, thinking, caching, SSE, auth, errors, embeddings, or STT/TTS. Not for hosted Gemini APIs or working inside heylook.
 metadata:
-  verified_against: "heylookitsanllm 2.0.587"
+  verified_against: "heylookitsanllm 2.0.590"
 ---
 
 # heylook as an inference provider
@@ -95,9 +95,9 @@ Otherwise resize client-side (longest edge ~2048px, JPEG ~0.85, PNG as PNG, EXIF
 | 422 | Validation error | Refused/misspelled field, out-of-range bound, empty media, extra field on strict routes |
 | 429 | Auth rate limit | Per-peer `/login` or bad API-key throttle + `Retry-After` |
 | 500 | Load / decode failure | Broken model or worker error |
-| 503 | Backpressure / stall / bad key | `model_overloaded` + `Retry-After` (backoff) vs `/health` `stalled` vs `auth_misconfigured` (fail fast) |
+| 503 | Backpressure / OOM / stall / bad key | `model_overloaded` + `Retry-After` (backoff) vs Metal OOM (`{"detail": "..."}`, no `Retry-After`, `2.0.590+`) vs `/health` `stalled` vs `auth_misconfigured` (fail fast) |
 
-Late stream refusals arrive as `event: error` (`invalid_request_error` / `api_error`) and end the stream immediately. Ignore `ping` and unknown events.
+Late stream refusals arrive as `event: error` (`invalid_request_error` / `overloaded_error` / `api_error`) and end the stream immediately. Ignore `ping` and unknown events.
 </status_codes>
 
 <operations>

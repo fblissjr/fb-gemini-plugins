@@ -459,6 +459,70 @@ class TestStreamingAuthAndErrorHandling:
         assert not isinstance(err_misconf, overloaded_cls)
         assert "0644" in str(err_misconf)
 
+    def test_http_error_treats_plain_503_oom_as_overloaded(self):
+        import httpx
+
+        ns = _streaming_ns()
+        http_error = ns["_http_error"]
+        overloaded_cls = ns["Overloaded"]
+
+        oom_res = httpx.Response(503, json={"detail": "Metal out of memory"})
+        err_oom = http_error(oom_res)
+        assert isinstance(err_oom, overloaded_cls)
+        assert err_oom.retry_after is None
+        assert "Metal out of memory" in str(err_oom)
+
+    def test_stream_message_raises_overloaded_only_for_overloaded_error(self, monkeypatch):
+        import json as _json
+
+        ns = _streaming_ns()
+        stream_message = ns["stream_message"]
+        overloaded_cls = ns["Overloaded"]
+
+        def _make_client(err_type: str, err_msg: str):
+            lines = [
+                "event: error",
+                "data: " + _json.dumps({"type": "error", "error": {"type": err_type, "message": err_msg}}),
+                "",
+            ]
+
+            class _FakeResp:
+                status_code = 200
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def iter_lines(self):
+                    return iter(lines)
+
+            class _FakeClient:
+                def __init__(self, *args, **kwargs):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def stream(self, method, url, **kwargs):
+                    return _FakeResp()
+
+            return _FakeClient
+
+        monkeypatch.setattr(ns["httpx"], "Client", _make_client("overloaded_error", "Metal OOM"))
+        with pytest.raises(overloaded_cls, match="Metal OOM"):
+            stream_message("http://localhost:8000", "m1", [{"role": "user", "content": "hi"}])
+
+        for non_oom in ("api_error", "invalid_request_error"):
+            monkeypatch.setattr(ns["httpx"], "Client", _make_client(non_oom, "boom"))
+            with pytest.raises(RuntimeError, match=f"{non_oom}: boom") as exc_info:
+                stream_message("http://localhost:8000", "m1", [{"role": "user", "content": "hi"}])
+            assert not isinstance(exc_info.value, overloaded_cls)
+
 
 class TestAudioRecipes:
     def test_pick_stt_model_prefers_ane_cohere_then_ane_then_mlx(self):

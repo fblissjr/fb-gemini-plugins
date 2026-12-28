@@ -13,7 +13,7 @@ Companion to `references/wire_reference.md` (`/v1/messages` request body, blocks
 | 409 | Conflict or unloaded model: a conversation-store write while that conversation is generating, a preset `name` or `external_key` collision on create/update/`POST /v1/presets/sync`, `/prompt` or `/snapshot` on an unloaded model, or `/image-plan` on an unloaded model lacking static patch geometry | `{"error":{"code":"generation_in_progress"}}` for conversation writes (restore the user's text and retry after the run ends), or `detail` naming the collision / unloaded model |
 | 422 | Body failed validation: a refused/retired field (`logprobs`, `top_logprobs`, `preset`, `preset_id`, `sampler`, `vision_tokens`, `steering`, `response_format`, `loop_contrast`, `show_special_tokens: true`, misspellings), an out-of-range value (e.g. `seed` outside `0..4294967294`), a media block with no payload | FastAPI validation detail |
 | 500 | Model exists but failed to load, or a gguf decode failed | message in `detail`; a gguf load failure quotes llama-server's own error after `llama-server said:`. Show it, never string-match it |
-| 503 | Backpressure (`{"error":{"code":"model_overloaded"}}` with `Retry-After` and `X-RateLimit-*`; `error.message` names the blocking models — show it and retry with backoff), active generation worker stall on `GET`/`HEAD /health` (`{"status": "stalled"}` past `HEYLOOK_WORKER_STALL_SECONDS`, default `300s`, `2.0.422+`), **or** misconfigured key file (`{"error":{"code":"auth_misconfigured"}}`, no `Retry-After` — key file has group/other permissions or is empty; fail fast, do not retry) | `error.code` (or `/health` `status: "stalled"`) distinguishes queue backpressure, worker stall, and key misconfiguration |
+| 503 | Backpressure (`{"error":{"code":"model_overloaded"}}` with `Retry-After` and `X-RateLimit-*`; `error.message` names the blocking models — show it and retry with backoff), transient non-streaming Metal OOM (`{"detail": "..."}` with no `Retry-After` or `model_overloaded` wrapper, `2.0.590+`), active generation worker stall on `GET`/`HEAD /health` (`{"status": "stalled"}` past `HEYLOOK_WORKER_STALL_SECONDS`, default `300s`, `2.0.422+`), **or** misconfigured key file (`{"error":{"code":"auth_misconfigured"}}`, no `Retry-After` — key file has group/other permissions or is empty; fail fast, do not retry) | `error.code` / body (or `/health` `status: "stalled"`) distinguishes queue backpressure, transient OOM, worker stall, and key misconfiguration |
 
 400 means pick a different model or input; 500 means that model is broken. A
 400 is recoverable by falling back to another id, a 500 is not.
@@ -260,6 +260,10 @@ What a client gates on:
 - `engine.settings.metal_keep_alive`: bounded post-activity Metal residency
   keep-alive seconds on both MLX (`HEYLOOK_MLX_METAL_KEEP_ALIVE_S`, default
   `120`) and gguf.
+- `engine.settings.kv_bits` (`2.0.589`–`2.0.590`): optional affine KV-cache
+  quantization (`4 | 8`, `QSAQuantizedKVCache` on native Qwen 4). When configured
+  on an unsupported model family, it truthfully reports `value: null`,
+  `provenance: "observed"`, and the skip reason in `source`/`reason`.
 - `engine.decoding`: `mode.value` (`"autoregressive"`; text diffusion retired in
   `2.0.527`), `request_fields.value` (the request fields this engine path reads;
   null means every sampler field — hide a control whose field is not listed),
@@ -267,7 +271,7 @@ What a client gates on:
   `"shared_prefix_batch"` MLX models from `2.0.556+`; `not_applicable` on GGUF),
   and on MLX `runner.value` (`"b1_runner"`), `model_backend`, `mlx_build`,
   `sdpa_window_size`, `sdpa_d512`, `kernels` (`2.0.510+`), plus optional
-  `prefix_snapshot` and distributed `pipeline`.
+  `prefix_snapshot`.
 - `engine.cache`: prompt-cache profile as Facts. On MLX: `reuse_mode`
   (`"cow_prefix"`, `"cow_prefix_recurrent"`, or `"uncached"` when a custom cache
   topology cannot be snapshotted), `image_reuse` (`true` on cached `b1_runner`

@@ -293,11 +293,12 @@ presets sync` (`2.0.343+`; `--bundled` in `2.0.357+`; `system_media` +
 Admin config writes answer **409** when the server runs with
 `HEYLOOK_READONLY_MODEL_CONFIG`, and **422** if a POST/PATCH names a
 `file_only` field (`server_binary`, `extra_args`, `chat_template_path`, `rpc`,
-`pipeline_peers`, `host`, `port` — editable in `heylook.toml` only) or a
+`host`, `port` — editable in `heylook.toml` only) or a
 filesystem path in `MLXModelConfig.chat_template_source` (HTTP accepts only
 the keywords `auto`, `jinja`, `tokenizer_config`, `chat_template_json`; TOML
 paths remain valid). `MLXModelConfig` also accepts `image_max_tokens` (`2.0.552+`)
-for per-image vision budget defaults, and bundled creative chat-template variants
+for per-image vision budget defaults and `kv_bits` (`4 | 8`, reload-required,
+Qwen 4 `QSAQuantizedKVCache`, `2.0.589+`), and bundled creative chat-template variants
 stand at `17` structural variants across 5 families (`2.0.548+`). Both MLX and
 GGUF model configs accept per-model `thinking_budget_tokens` (`>= 1`) and
 `repetition_context_size` (`>= 1`) defaults (per-request effect, no reload

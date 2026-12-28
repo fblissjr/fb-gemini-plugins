@@ -1,6 +1,6 @@
 # heylook-provider
 
-*Last updated: 2026-12-25*
+*Last updated: 2026-12-28*
 
 Integration knowledge and runtime capability discovery for [heylook](https://github.com/fblissjr/heylookitsanllm) (`heylookitsanllm`), a local multimodal LLM, embedding, and audio server on Apple Silicon serving MLX, gguf, and Apple Neural Engine (`coreai-ane`) models. Built for **Google Antigravity** (`agy` CLI v1.4.0+ and Antigravity App v2.24.0+), **Gemini CLI**, **Gemini Spark** (`Customize > Skills`), and **Claude Code** when applications add `heylook` as an inference provider — not for working inside the server codebase.
 
@@ -130,7 +130,9 @@ mostly transfers; what does not is everything following from the server being
   prefill (`2.0.498+`; leaves warm entries alone on MLX only), and relying on bounded
   post-activity MLX `MetalKeepAlive` across multi-second conversational pauses.
 - A busy server answers **503 with `Retry-After`**, which is a queue rather
-  than a quota.
+  than a quota (and transient Metal OOM answers **503** non-streaming with
+  `{"detail": "..."}` or in-band SSE `event: error` `overloaded_error`,
+  `2.0.590+`).
 - A cold model load happens **before the response begins**, putting nothing on
   the connection — indistinguishable from a hang on a non-streaming call.
   `POST /v1/models/{id}/load` moves that wait somewhere you can label it.
